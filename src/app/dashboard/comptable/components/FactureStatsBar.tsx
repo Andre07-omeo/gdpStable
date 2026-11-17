@@ -4,7 +4,6 @@
 
 import React from 'react';
 import { FileText, Clock, CheckCircle, XCircle, CreditCard, DollarSign } from 'lucide-react';
-import { AdaptiveValue } from './AdaptiveValue';
 
 interface FactureStatsBarProps {
   stats: {
@@ -22,88 +21,100 @@ export function FactureStatsBar({ stats, formatPrice }: FactureStatsBarProps) {
   const items = [
     {
       label: 'Total factures',
-      value: stats.total,
-      icon: <FileText size={18} className="text-slate-600" />,
+      value: String(stats.total),
+      icon: <FileText size={18} />,
       color: 'text-slate-700',
-      bg: 'bg-white',
+      bg: 'from-slate-50 to-white',
       border: 'border-slate-200',
-      accent: 'bg-slate-400',
+      accent: 'bg-slate-500',
+      iconBg: 'bg-slate-100 text-slate-600',
     },
     {
       label: 'En attente',
-      value: stats.en_attente,
-      icon: <Clock size={18} className="text-amber-600" />,
-      color: 'text-amber-600',
-      bg: 'bg-amber-50/60',
+      value: String(stats.en_attente),
+      icon: <Clock size={18} />,
+      color: 'text-amber-700',
+      bg: 'from-amber-50 to-white',
       border: 'border-amber-200',
       accent: 'bg-amber-500',
+      iconBg: 'bg-amber-100 text-amber-600',
     },
     {
       label: 'Validées',
-      value: stats.validees,
-      icon: <CheckCircle size={18} className="text-emerald-600" />,
-      color: 'text-emerald-600',
-      bg: 'bg-emerald-50/60',
+      value: String(stats.validees),
+      icon: <CheckCircle size={18} />,
+      color: 'text-emerald-700',
+      bg: 'from-emerald-50 to-white',
       border: 'border-emerald-200',
       accent: 'bg-emerald-500',
+      iconBg: 'bg-emerald-100 text-emerald-600',
     },
     {
       label: 'Rejetées',
-      value: stats.rejetees,
-      icon: <XCircle size={18} className="text-red-600" />,
-      color: 'text-red-600',
-      bg: 'bg-red-50/60',
+      value: String(stats.rejetees),
+      icon: <XCircle size={18} />,
+      color: 'text-red-700',
+      bg: 'from-red-50 to-white',
       border: 'border-red-200',
       accent: 'bg-red-500',
+      iconBg: 'bg-red-100 text-red-600',
     },
     {
       label: 'Payées',
-      value: stats.payees,
-      icon: <CreditCard size={18} className="text-blue-600" />,
-      color: 'text-blue-600',
-      bg: 'bg-blue-50/60',
+      value: String(stats.payees),
+      icon: <CreditCard size={18} />,
+      color: 'text-blue-700',
+      bg: 'from-blue-50 to-white',
       border: 'border-blue-200',
       accent: 'bg-blue-500',
+      iconBg: 'bg-blue-100 text-blue-600',
     },
     {
       label: 'Montant total',
       value: formatPrice(stats.total_ttc),
-      icon: <DollarSign size={18} className="text-purple-600" />,
-      color: 'text-purple-600',
-      bg: 'bg-purple-50/60',
+      icon: <DollarSign size={18} />,
+      color: 'text-purple-700',
+      bg: 'from-purple-50 to-white',
       border: 'border-purple-200',
       accent: 'bg-purple-500',
+      iconBg: 'bg-purple-100 text-purple-600',
     },
   ];
 
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6 gap-3">
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6 gap-2 sm:gap-3">
       {items.map((it, i) => (
         <div
           key={i}
           className={`
-            relative overflow-hidden rounded-xl border ${it.border} ${it.bg}
-            shadow-sm hover:shadow-md transition-all duration-300 group
+            relative overflow-hidden rounded-xl border ${it.border}
+            bg-gradient-to-br ${it.bg}
+            shadow-sm hover:shadow-lg transition-all duration-300 group
             flex items-center gap-3 p-3 sm:p-4 min-w-0
           `}
         >
+          {/* Barre d'accent latérale */}
           <div className={`absolute left-0 top-0 bottom-0 w-1 ${it.accent}`} />
-          <div className={`absolute inset-0 bg-gradient-to-br from-white/60 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none`} />
 
-          <div className={`relative z-10 flex-shrink-0 w-10 h-10 sm:w-12 sm:h-12 rounded-lg flex items-center justify-center ${it.color} bg-white/90 shadow-sm`}>
+          {/* Halo au survol */}
+          <div className="absolute inset-0 bg-gradient-to-r from-white/0 via-white/40 to-white/0 opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none" />
+
+          {/* Icône */}
+          <div className={`relative z-10 flex-shrink-0 w-9 h-9 sm:w-10 sm:h-10 rounded-lg ${it.iconBg} flex items-center justify-center shadow-sm group-hover:scale-110 group-hover:rotate-3 transition-transform duration-300`}>
             {it.icon}
           </div>
 
+          {/* Texte */}
           <div className="relative z-10 flex-1 min-w-0">
-            <p className="text-[10px] sm:text-[11px] text-gray-500 font-semibold uppercase tracking-wide truncate mb-0.5">
+            <p className="text-[9px] sm:text-[10px] text-gray-500 font-black uppercase tracking-wider truncate mb-0.5">
               {it.label}
             </p>
-            <AdaptiveValue
-              value={it.value}
-              maxSize={1.5}
-              minSize={0.65}
-              color={it.color}
-            />
+            <p
+              className={`font-black ${it.color} text-sm sm:text-base tabular-nums truncate leading-tight`}
+              title={String(it.value)}
+            >
+              {it.value}
+            </p>
           </div>
         </div>
       ))}

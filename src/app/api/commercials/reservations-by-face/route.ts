@@ -16,9 +16,6 @@ const pool = mysql.createPool({
   queueLimit: 0,
 });
 
-// ============================================
-// GET : Réservations groupées par face
-// ============================================
 export async function GET(request: NextRequest) {
   let connection: mysql.PoolConnection | null = null;
 
@@ -27,28 +24,14 @@ export async function GET(request: NextRequest) {
     const includeExpired = searchParams.get('include_expired') === 'true';
     const onlyActive = searchParams.get('only_active') === 'true';
 
-    // ============================================
-    // 🎯 LOGIQUE :
-    //   - Par défaut : uniquement les réservations ACTIVES (campagne en cours)
-    //   - On exclut les "Terminée" / "Expirée"
-    //   - On inclut les "En attente" si elles ne sont pas expirées
-    //   - On peut forcer l'inclusion des expirées avec ?include_expired=true
-    // ============================================
     let whereClause = '';
     const params: any[] = [];
 
     if (onlyActive) {
-      // Uniquement les campagnes en cours
-      whereClause = `
-        WHERE r.statut IN ('ACTIVE', 'Confirmée', 'En cours')
-      `;
+      whereClause = `WHERE r.statut IN ('ACTIVE', 'Confirmée', 'En cours')`;
     } else if (includeExpired) {
-      // Tout sauf les expirées/terminées
-      whereClause = `
-        WHERE r.statut NOT IN ('Terminée', 'Expirée')
-      `;
+      whereClause = `WHERE r.statut NOT IN ('Terminée', 'Expirée')`;
     } else {
-      // Par défaut : ce qui est visible sur la carte
       whereClause = `
         WHERE (
           r.statut IN ('ACTIVE', 'Confirmée', 'En cours')
@@ -62,6 +45,8 @@ export async function GET(request: NextRequest) {
 
     connection = await pool.getConnection();
 
+    // ✅ Jointure avec la table client (via id_client)
+    // On suppose que la table reservation a une colonne id_client
     const [rows] = await connection.query<RowDataPacket[]>(
       `SELECT 
          r.id_reservation,
@@ -74,9 +59,12 @@ export async function GET(request: NextRequest) {
          r.validation_chef_commercial,
          r.validation_superviseur,
          lr.id_face,
-         lr.statut_diffusion
+         lr.statut_diffusion,
+         c.raison_sociale AS client_nom, -- ✅ Nom du client
+         c.email_facturation AS client_email -- (Optionnel)
        FROM reservation r
        INNER JOIN ligne_reservation lr ON lr.id_reservation = r.id_reservation
+       LEFT JOIN client c ON c.id_client = r.id_client -- ✅ Jointure client
        ${whereClause}
        ORDER BY r.date_debut_campagne ASC`,
       params
@@ -94,6 +82,9 @@ export async function GET(request: NextRequest) {
       photo_longitude: r.photo_longitude || null,
       validation_chef_commercial: r.validation_chef_commercial === 1,
       validation_superviseur: r.validation_superviseur === 1,
+      // ✅ Champs client ajoutés
+      client_nom: r.client_nom || null,
+      client_email: r.client_email || null,
     }));
 
     return NextResponse.json({

@@ -480,7 +480,7 @@ function CleanupBanner({
 
   return (
     <div
-      className={`mb-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 border rounded-lg px-3 sm:px-4 py-2 text-sm ${bg} ${text}`}
+      className={`mb-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 border rounded-lg px-3 sm:px-4 py-2 text-sm ${bg} ${text}`}
     >
       <div className="flex items-center gap-2 min-w-0">
         <span className="flex-shrink-0">{icon}</span>
@@ -517,19 +517,16 @@ function CommercialDashboardInner() {
   const { addItem } = useCart();
   const { panneaux, loading, error, refresh } = useCommercialData();
 
-  // ✅ 1. DÉCLARER reservationsMap UNE SEULE FOIS (avant usePanneauxFilters)
   const [reservationsMap, setReservationsMap] = useState<ReservationsMap>(
     createEmptyReservationsMap()
   );
 
-  // ✅ 2. ENSUITE appeler usePanneauxFilters avec reservationsMap
   const { stats } = usePanneauxFilters({ panneaux, reservationsMap });
 
   const [filters, setFilters] = useState<PanneauFiltersState>(DEFAULT_FILTERS);
 
   const features = user ? getFeaturesByProfil(user.profil) : null;
 
-  // ✅ Vérification du droit de gérer les réservations
   const canManageReservations = useMemo(() => {
     const profil: string | undefined = user?.profil;
     if (!profil) return false;
@@ -538,7 +535,6 @@ function CommercialDashboardInner() {
 
   const initialTab = (searchParams.get('tab') as TabKey) || 'dashboard';
 
-  // ✅ TABS AUTORISÉS (réservations conditionnel)
   const allowedTabs: TabKey[] = useMemo(() => {
     const base: TabKey[] = [
       'dashboard',
@@ -557,7 +553,6 @@ function CommercialDashboardInner() {
     allowedTabs.includes(initialTab) ? initialTab : 'dashboard'
   );
 
-  // ✅ Si le rôle change (ou accès interdit), revenir au dashboard
   useEffect(() => {
     if (!allowedTabs.includes(activeTab)) {
       setActiveTab('dashboard');
@@ -580,7 +575,6 @@ function CommercialDashboardInner() {
     kind: 'idle',
   });
 
-  // ✅ Ref pour éviter les doublons DANS LE MÊME MONTAGE
   const cleanupHasRunRef = useRef(false);
 
   const [selectedFaceId, setSelectedFaceId] = useState<number | null>(null);
@@ -609,9 +603,6 @@ function CommercialDashboardInner() {
   } | null>(null);
   const [locationError, setLocationError] = useState<string | null>(null);
 
-  // ============================================
-  // 📥 CHARGEMENT DES NOTIFICATIONS
-  // ============================================
   const loadNotifications = useCallback(async () => {
     if (!user) return;
     try {
@@ -630,9 +621,6 @@ function CommercialDashboardInner() {
     }
   }, [user]);
 
-  // ============================================
-  // 📥 CHARGEMENT DES RÉSERVATIONS
-  // ============================================
   const reloadReservationsMap = useCallback(async () => {
     try {
       const map = await loadReservationsByFace();
@@ -652,9 +640,6 @@ function CommercialDashboardInner() {
     };
   }, []);
 
-  // ============================================
-  // 🔔 POLLING DES NOTIFICATIONS
-  // ============================================
   useEffect(() => {
     if (!user) return;
 
@@ -676,14 +661,8 @@ function CommercialDashboardInner() {
     };
   }, [user, loadNotifications]);
 
-  // ============================================
-  // 🧹 FONCTION DE NETTOYAGE — VERSION CORRIGÉE
-  // ✅ PLUS de sessionStorage (bloquait tout)
-  // ✅ Anti-doublon uniquement dans le même montage
-  // ============================================
   const executerNettoyage = useCallback(
     async (force: boolean = false) => {
-      // ⏭️ Si déjà en cours, ne rien faire
       if (cleanupStatus.kind === 'running') {
         console.log('⏭️ [Nettoyage] Déjà en cours');
         return;
@@ -703,12 +682,6 @@ function CommercialDashboardInner() {
           body: JSON.stringify({ batch: 50 }),
         });
 
-        console.log(
-          '📥 [Nettoyage] Réponse:',
-          response.status,
-          response.statusText
-        );
-
         if (!response.ok) {
           const txt = await response.text().catch(() => '');
           throw new Error(
@@ -717,29 +690,20 @@ function CommercialDashboardInner() {
         }
 
         const result = await response.json();
-        console.log('✅ [Nettoyage] Résultat:', result);
-
         const terminees = Number(result?.data?.terminees ?? 0);
         const expirees = Number(result?.data?.expirees ?? 0);
 
         if (terminees === 0 && expirees === 0) {
-          console.log('ℹ️ [Nettoyage] Rien à nettoyer');
           setCleanupStatus({ kind: 'empty' });
         } else {
-          console.log(
-            `🎉 [Nettoyage] ${terminees} terminée(s), ${expirees} expirée(s)`
-          );
           setCleanupStatus({ kind: 'success', terminees, expirees });
 
-          // ✅ Attendre 800ms puis rafraîchir les données
           setTimeout(async () => {
-            console.log('🔄 [Nettoyage] Rafraîchissement des données...');
             try {
               await Promise.all([
                 Promise.resolve(refresh()),
                 reloadReservationsMap(),
               ]);
-              console.log('✅ [Nettoyage] Données rafraîchies');
             } catch (err) {
               console.error('❌ [Nettoyage] Erreur refresh:', err);
             }
@@ -756,54 +720,22 @@ function CommercialDashboardInner() {
     [refresh, reloadReservationsMap, cleanupStatus.kind]
   );
 
-  // ============================================
-  // 🧹 DÉCLENCHEMENT AUTO DU NETTOYAGE
-  // ✅ Se lance à CHAQUE montage (rechargement, navigation)
-  // ✅ Anti-doublon via useRef dans le même montage
-  // ============================================
   useEffect(() => {
-    console.log('🔵 [Auto-Nettoyage] useEffect déclenché', {
-      loading,
-      hasRun: cleanupHasRunRef.current,
-      status: cleanupStatus.kind,
-    });
+    if (loading) return;
+    if (cleanupHasRunRef.current) return;
+    if (cleanupStatus.kind === 'running') return;
 
-    // ⏳ Attendre la fin du chargement
-    if (loading) {
-      console.log('⏳ [Auto-Nettoyage] En attente du chargement...');
-      return;
-    }
-
-    // ⏭️ Anti-doublon DANS LE MÊME MONTAGE
-    if (cleanupHasRunRef.current) {
-      console.log('⏭️ [Auto-Nettoyage] Déjà lancé dans ce montage');
-      return;
-    }
-
-    // ⏭️ Si déjà en cours
-    if (cleanupStatus.kind === 'running') {
-      console.log('⏭️ [Auto-Nettoyage] Déjà en cours');
-      return;
-    }
-
-    // ✅ Marquer comme lancé
     cleanupHasRunRef.current = true;
 
-    // ⏱️ Attendre 1.5s avant de lancer
     const t = setTimeout(() => {
-      console.log('🚀 [Auto-Nettoyage] Lancement...');
       executerNettoyage(false);
     }, 1500);
 
     return () => {
-      console.log('🧹 [Auto-Nettoyage] Cleanup du timer');
       clearTimeout(t);
     };
   }, [loading, cleanupStatus.kind, executerNettoyage]);
 
-  // ============================================
-  // 📍 GÉOLOCALISATION
-  // ============================================
   useEffect(() => {
     if (!navigator.geolocation) {
       setLocationError('GPS non supporté');
@@ -820,9 +752,6 @@ function CommercialDashboardInner() {
     );
   }, []);
 
-  // ============================================
-  // 🎯 ACTIONS
-  // ============================================
   const openFaceDetails = (
     panneau: CommercialPanneau,
     face: CommercialFace
@@ -897,9 +826,6 @@ function CommercialDashboardInner() {
     handleTabChange('notifications');
   };
 
-  // ============================================
-  // 📊 STATS CARDS
-  // ============================================
   const statsCards = [
     {
       label: 'Panneaux',
@@ -960,7 +886,6 @@ function CommercialDashboardInner() {
     return filterPanneaux(transformedPanneaux, filters, reservationsMap);
   }, [transformedPanneaux, filters, reservationsMap]);
 
-  // ✅ TABS dynamiques
   const tabs = useMemo(() => {
     const baseTabs = [
       {
@@ -1008,9 +933,6 @@ function CommercialDashboardInner() {
     return baseTabs;
   }, [canManageReservations]);
 
-  // ============================================
-  // ⚠️ EARLY RETURNS — APRÈS TOUS LES HOOKS
-  // ============================================
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
@@ -1047,7 +969,7 @@ function CommercialDashboardInner() {
   return (
     <div className="flex flex-col h-[100dvh] w-full bg-gray-50 overflow-hidden">
       {/* HEADER */}
-      <div className="shrink-0">
+      <div className="shrink-0 z-40">
         <CommercialHeader
           user={user}
           onLogout={logout}
@@ -1101,25 +1023,27 @@ function CommercialDashboardInner() {
         />
       </div>
 
-      {/* TABS */}
-      <div className="shrink-0 bg-gray-50 border-b border-gray-200 overflow-x-auto scrollbar-hide">
-        <div className="w-full max-w-[1920px] mx-auto px-3 sm:px-4 md:px-6 lg:px-8">
-          <div className="flex gap-1 sm:gap-2 md:gap-4">
+      {/* TABS (Compactés) */}
+      <div className="shrink-0 bg-white border-b border-gray-200 overflow-x-auto scrollbar-hide">
+        <div className="w-full max-w-[1920px] 2xl:max-w-[2560px] mx-auto px-2 sm:px-4 lg:px-6">
+          <div className="flex gap-0.5 sm:gap-1 md:gap-2">
             {tabs.map((tab) => (
               <button
                 key={tab.key}
                 onClick={() => handleTabChange(tab.key)}
-                className={`relative flex flex-row items-center gap-1 sm:gap-2 px-3 sm:px-4 md:px-6 py-2.5 sm:py-3 font-bold text-xs sm:text-sm transition border-b-2 whitespace-nowrap flex-shrink-0 ${
+                className={`relative flex flex-row items-center gap-1 sm:gap-2 px-2 sm:px-3 md:px-4 py-2 sm:py-2.5 font-bold text-[11px] sm:text-xs md:text-sm transition border-b-2 whitespace-nowrap flex-shrink-0 ${
                   activeTab === tab.key
-                    ? 'border-blue-600 text-blue-600'
-                    : 'border-transparent text-gray-500 hover:text-gray-700'
+                    ? 'border-blue-600 text-blue-600 bg-blue-50/50'
+                    : 'border-transparent text-gray-500 hover:text-gray-700 hover:bg-gray-50'
                 }`}
               >
-                <span className="[&>svg]:w-4 [&>svg]:h-4">{tab.icon}</span>
+                <span className="[&>svg]:w-3.5 [&>svg]:h-3.5 sm:[&>svg]:w-4 sm:[&>svg]:h-4">
+                  {tab.icon}
+                </span>
                 <span className="sm:hidden">{tab.shortLabel}</span>
                 <span className="hidden sm:inline">{tab.label}</span>
                 {tab.key === 'notifications' && unreadCount > 0 && (
-                  <span className="absolute -top-1 -right-0.5 min-w-[18px] h-[18px] px-1 bg-red-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center">
+                  <span className="absolute -top-1 -right-0.5 min-w-[16px] h-[16px] px-1 bg-red-500 text-white text-[9px] font-bold rounded-full flex items-center justify-center">
                     {unreadCount > 99 ? '99+' : unreadCount}
                   </span>
                 )}
@@ -1130,14 +1054,13 @@ function CommercialDashboardInner() {
       </div>
 
       {/* CONTENU PRINCIPAL */}
-      <main className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden">
-        <div className="w-full max-w-[1920px] mx-auto px-3 sm:px-4 md:px-6 lg:px-8 py-3 sm:py-4 md:py-5">
+      <main className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden flex flex-col">
+        <div className="w-full max-w-[1920px] 2xl:max-w-[2560px] mx-auto px-2 sm:px-4 lg:px-6 py-2 flex-1 flex flex-col min-h-0">
+          
           {/* 🧹 Bandeau de nettoyage */}
           <CleanupBanner
             status={cleanupStatus}
             onRetry={() => {
-              console.log('🔄 [Manuel] Relance du nettoyage...');
-              // ✅ Reset du ref pour permettre la relance
               cleanupHasRunRef.current = false;
               executerNettoyage(true);
             }}
@@ -1146,33 +1069,33 @@ function CommercialDashboardInner() {
 
           {/* ONGLET DASHBOARD */}
           {activeTab === 'dashboard' && (
-            <>
+            <div className="flex flex-col flex-1 min-h-0">
+              
+              {/* Bouton toggle stats (Mobile) */}
               <button
                 onClick={() => setIsStatsExpanded((v) => !v)}
-                className="lg:hidden w-full flex items-center justify-between px-4 py-2.5 mb-2 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 transition shadow-sm"
+                className="lg:hidden w-full flex items-center justify-between px-3 py-1.5 mb-1.5 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 transition shadow-sm"
                 aria-expanded={isStatsExpanded}
               >
-                <div className="flex items-center gap-2 text-sm font-bold text-gray-700">
-                  <BarChart3 size={16} className="text-blue-600" />
+                <div className="flex items-center gap-2 text-xs font-bold text-gray-700">
+                  <BarChart3 size={14} className="text-blue-600" />
                   <span>Statistiques</span>
-                  <span className="text-xs font-normal text-gray-500">
-                    ({statsCards.length})
-                  </span>
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-gray-500 hidden sm:inline">
+                <div className="flex items-center gap-1">
+                  <span className="text-[10px] text-gray-400 hidden sm:inline">
                     {isStatsExpanded ? 'Masquer' : 'Afficher'}
                   </span>
                   {isStatsExpanded ? (
-                    <ChevronUp size={16} className="text-blue-600" />
+                    <ChevronUp size={14} className="text-blue-600" />
                   ) : (
-                    <ChevronDown size={16} className="text-blue-600" />
+                    <ChevronDown size={14} className="text-blue-600" />
                   )}
                 </div>
               </button>
 
+              {/* Grille des stats */}
               <div
-                className={`stats-grid-6 mb-3 sm:mb-4 ${
+                className={`grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-1.5 sm:gap-2 mb-2 ${
                   isStatsExpanded ? 'grid' : 'hidden lg:grid'
                 }`}
               >
@@ -1188,7 +1111,8 @@ function CommercialDashboardInner() {
                 ))}
               </div>
 
-              <div className="compact-filters">
+              {/* Filtres compactés */}
+              <div className="compact-filters shrink-0">
                 <PanneauFilters
                   filters={filters}
                   onFiltersChange={setFilters}
@@ -1197,7 +1121,8 @@ function CommercialDashboardInner() {
                 />
               </div>
 
-              <div className="mt-3">
+              {/* TABLEAU (prend tout l'espace restant) */}
+              <div className="flex-1 min-h-0 mt-1">
                 <PanneauxTable
                   panneaux={panneauxFiltres as any}
                   onFaceClick={openFaceDetails}
@@ -1205,12 +1130,12 @@ function CommercialDashboardInner() {
                   loading={loading}
                 />
               </div>
-            </>
+            </div>
           )}
 
           {/* ONGLET CATALOGUE */}
           {activeTab === 'catalogue' && (
-            <div className="w-full">
+            <div className="w-full flex-1">
               <CatalogueContent user={user} />
             </div>
           )}
@@ -1233,7 +1158,7 @@ function CommercialDashboardInner() {
 
         {/* ONGLET CARTE */}
         {activeTab === 'map' && (
-          <div className="w-full h-full">
+          <div className="w-full h-full flex-1">
             <MapComponent
               panneaux={transformedPanneaux}
               reservationsMap={reservationsMap}
@@ -1325,32 +1250,34 @@ function CommercialDashboardInner() {
       {/* Styles globaux */}
       <style jsx global>{`
         .compact-filters > div {
-          padding-top: 0.5rem !important;
-          padding-bottom: 0.5rem !important;
+          padding-top: 0.25rem !important;
+          padding-bottom: 0.25rem !important;
           margin-bottom: 0 !important;
         }
         .compact-filters input,
         .compact-filters select {
-          padding-top: 0.375rem !important;
-          padding-bottom: 0.375rem !important;
-          font-size: 0.8125rem !important;
-          height: 2.25rem !important;
+          padding-top: 0.25rem !important;
+          padding-bottom: 0.25rem !important;
+          font-size: 0.75rem !important;
+          height: 2rem !important;
         }
         .compact-filters label {
-          font-size: 0.6875rem !important;
-          margin-bottom: 0.25rem !important;
+          font-size: 0.6rem !important;
+          margin-bottom: 0.1rem !important;
         }
         .compact-filters .gap-4,
-        .compact-filters .gap-3 {
-          gap: 0.5rem !important;
+        .compact-filters .gap-3,
+        .compact-filters .gap-2 {
+          gap: 0.25rem !important;
         }
         .compact-filters .space-y-3 > * + * {
-          margin-top: 0.5rem !important;
+          margin-top: 0.25rem !important;
         }
         .compact-filters .py-4,
-        .compact-filters .py-3 {
-          padding-top: 0.5rem !important;
-          padding-bottom: 0.5rem !important;
+        .compact-filters .py-3,
+        .compact-filters .py-2 {
+          padding-top: 0.25rem !important;
+          padding-bottom: 0.25rem !important;
         }
 
         .scrollbar-hide::-webkit-scrollbar {

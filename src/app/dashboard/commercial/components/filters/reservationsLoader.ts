@@ -8,6 +8,9 @@ export interface ReservationInfo {
   statut: string;
   photoCampagneUrl: string | null;
   hasPhoto: boolean;
+  // ✅ Nouveaux champs pour la recherche par client
+  client_nom: string | null;
+  client_email: string | null;
 }
 
 export type ReservationsMap = Map<number, ReservationInfo[]>;
@@ -40,6 +43,9 @@ export async function loadReservationsByFace(): Promise<ReservationsMap> {
         statut: r.statut,
         photoCampagneUrl: r.photoCampagneUrl || null,
         hasPhoto,
+        // ✅ On stocke le nom et l'email du client
+        client_nom: r.client_nom || null,
+        client_email: r.client_email || null,
       });
     }
 

@@ -4,12 +4,6 @@ import { PanneauMap, FaceMap } from '../map/types';
 import { PanneauFiltersState } from './types';
 import { ReservationInfo, ReservationsMap } from './reservationsLoader';
 
-const startOfToday = () => {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  return d;
-};
-
 const toDate = (s: string | null | undefined): Date | null => {
   if (!s) return null;
   const d = new Date(s);
@@ -18,14 +12,12 @@ const toDate = (s: string | null | undefined): Date | null => {
   return d;
 };
 
-// ✅ Normalisation string ↔ number
 function normalizeId(id: any): number {
   if (typeof id === 'number') return id;
   const parsed = parseInt(String(id), 10);
   return isNaN(parsed) ? 0 : parsed;
 }
 
-// ✅ Récupération robuste des résas d'une face
 function getFaceReservations(faceId: any, map: ReservationsMap): ReservationInfo[] {
   const numId = normalizeId(faceId);
   if (map.has(numId)) return map.get(numId) || [];
@@ -35,135 +27,39 @@ function getFaceReservations(faceId: any, map: ReservationsMap): ReservationInfo
 }
 
 // ============================================
-// ✅ FACE : CATÉGORISATION STRICTE
+// ✅ LOGIQUE UNIQUE PAR PANNEAU (Tes 4 règles)
 // ============================================
 
-export function isFaceEnPanne(face: FaceMap): boolean {
-  return face.est_active === 0 && face.a_probleme === 1;
-}
+export type PanneauStatutGlobal = 'libre' | 'occupe' | 'reserve' | 'en_panne';
 
-/**
- * ✅ OCCUPÉE = au moins une résa ACTIVE **avec photo**
- */
-export function isFaceOccupee(face: FaceMap, map: ReservationsMap): boolean {
-  return getFaceReservations(face.id_face, map).some((r) => r.hasPhoto === true);
-}
+export function getPanneauStatut(p: PanneauMap, map: ReservationsMap): PanneauStatutGlobal {
+  const faces = p.faces || [];
 
-/**
- * ✅ RÉSERVÉE = au moins une résa ACTIVE **sans photo**
- * (ne compte PAS les faces déjà occupées)
- */
-export function isFaceReservee(face: FaceMap, map: ReservationsMap): boolean {
-  const reservations = getFaceReservations(face.id_face, map);
-  const aPhoto = reservations.some((r) => r.hasPhoto === true);
-  const sansPhoto = reservations.some((r) => r.hasPhoto === false);
-  // Si elle a une résa AVEC photo → elle est occupée, pas réservée
-  return !aPhoto && sansPhoto;
-}
+  // 1. EN PANNE (Priorité absolue)
+  const panneauEnPanne = p.etat === 'En panne' || p.etatPanneau === 'En panne';
+  const faceEnPanne = faces.some((f) => f.a_probleme === 1 || f.est_active === 0);
+  
+  if (panneauEnPanne || faceEnPanne) return 'en_panne';
 
-/**
- * ✅ LIBRE = aucune résa + pas en panne
- */
-export function isFaceLibre(face: FaceMap, map: ReservationsMap): boolean {
-  if (isFaceEnPanne(face)) return false;
-  return getFaceReservations(face.id_face, map).length === 0;
+  // 2. OCCUPÉ (Priorité sur Réservé)
+  const isOccupe = faces.some((f) => 
+    getFaceReservations(f.id_face, map).some((r) => r.hasPhoto === true)
+  );
+  if (isOccupe) return 'occupe';
+
+  // 3. RÉSERVÉ
+  const isReserve = faces.some((f) => 
+    getFaceReservations(f.id_face, map).length > 0
+  );
+  if (isReserve) return 'reserve';
+
+  // 4. LIBRE
+  return 'libre';
 }
 
 // ============================================
-// ✅ PANNEAU : SITUATION
+// ✅ ÉCHÉANCE
 // ============================================
-
-export function isPanneauTotalementOccupe(p: PanneauMap, map: ReservationsMap): boolean {
-  const faces = p.faces || [];
-  if (faces.length === 0) return false;
-  return faces.every((f) => isFaceOccupee(f, map));
-}
-
-export function isPanneauPartiellementOccupe(p: PanneauMap, map: ReservationsMap): boolean {
-  const faces = p.faces || [];
-  if (faces.length === 0) return false;
-  const nb = faces.filter((f) => isFaceOccupee(f, map)).length;
-  return nb > 0 && nb < faces.length;
-}
-
-export function isPanneauTotalementReserve(p: PanneauMap, map: ReservationsMap): boolean {
-  const faces = p.faces || [];
-  if (faces.length === 0) return false;
-  return faces.every((f) => isFaceReservee(f, map));
-}
-
-export function isPanneauPartiellementReserve(p: PanneauMap, map: ReservationsMap): boolean {
-  const faces = p.faces || [];
-  if (faces.length === 0) return false;
-  const nb = faces.filter((f) => isFaceReservee(f, map)).length;
-  return nb > 0 && nb < faces.length;
-}
-
-export function isPanneauTotalementLibre(p: PanneauMap, map: ReservationsMap): boolean {
-  const faces = p.faces || [];
-  if (faces.length === 0) return false;
-  return faces.every((f) => isFaceLibre(f, map));
-}
-
-export function isPanneauPartiellementLibre(p: PanneauMap, map: ReservationsMap): boolean {
-  const faces = p.faces || [];
-  if (faces.length === 0) return false;
-  const nb = faces.filter((f) => isFaceLibre(f, map)).length;
-  return nb > 0 && nb < faces.length;
-}
-
-export function isPanneauTotalementEnPanne(p: PanneauMap): boolean {
-  const faces = p.faces || [];
-  if (faces.length === 0) return false;
-  return faces.every((f) => isFaceEnPanne(f));
-}
-
-export function isPanneauPartiellementEnPanne(p: PanneauMap): boolean {
-  const faces = p.faces || [];
-  if (faces.length === 0) return false;
-  const nb = faces.filter((f) => isFaceEnPanne(f)).length;
-  return nb > 0 && nb < faces.length;
-}
-
-// ============================================
-// ✅ ÉCHÉANCE (3 cas)
-// ============================================
-
-/**
- * ✅ Vérifie si une face a une résa qui chevauche la période
- * - debut === null → "depuis le début"
- * - fin === null → "jusqu'à la fin"
- */
-export function isFaceDansPeriode(
-  face: FaceMap,
-  map: ReservationsMap,
-  debut: Date | null,
-  fin: Date | null
-): boolean {
-  const reservations = getFaceReservations(face.id_face, map);
-
-  return reservations.some((r) => {
-    const rDebut = toDate(r.date_debut);
-    const rFin = toDate(r.date_fin);
-    if (!rDebut || !rFin) return false;
-
-    // Cas 1 : début ET fin
-    if (debut && fin) {
-      return rDebut <= fin && rFin >= debut;
-    }
-    // Cas 2 : début seul → résas à partir de cette date
-    if (debut && !fin) {
-      return rFin >= debut;
-    }
-    // Cas 3 : fin seul → résas jusqu'à cette date
-    if (!debut && fin) {
-      return rDebut <= fin;
-    }
-    // Cas 4 : aucun → toutes les résas
-    return true;
-  });
-}
-
 export function isPanneauDansPeriode(
   p: PanneauMap,
   map: ReservationsMap,
@@ -171,7 +67,18 @@ export function isPanneauDansPeriode(
   fin: Date | null
 ): boolean {
   const faces = p.faces || [];
-  return faces.some((f) => isFaceDansPeriode(f, map, debut, fin));
+  return faces.some((f) => {
+    const reservations = getFaceReservations(f.id_face, map);
+    return reservations.some((r) => {
+      const rDebut = toDate(r.date_debut);
+      const rFin = toDate(r.date_fin);
+      if (!rDebut || !rFin) return false;
+      if (debut && fin) return rDebut <= fin && rFin >= debut;
+      if (debut && !fin) return rFin >= debut;
+      if (!debut && fin) return rDebut <= fin;
+      return true;
+    });
+  });
 }
 
 // ============================================
@@ -182,48 +89,36 @@ export function applyFilters(
   filters: PanneauFiltersState,
   map: ReservationsMap
 ): boolean {
-  // 🔍 Recherche
+  // 🔍 Recherche intelligente (Panneau OU Client)
   if (filters.search.trim() !== '') {
     const q = filters.search.toLowerCase().trim();
-    if (!(panneau.nom || '').toLowerCase().includes(q)) return false;
+    
+    // 1. Recherche par nom de panneau
+    const matchPanneau = (panneau.nom || '').toLowerCase().includes(q);
+    
+    // 2. Recherche par nom de client (dans les réservations des faces)
+    const matchClient = (panneau.faces || []).some((f) => {
+      const reservations = getFaceReservations(f.id_face, map);
+      return reservations.some((r) => {
+        const clientName = ((r as any).client_nom || '').toLowerCase();
+        const clientPrenom = ((r as any).client_prenom || '').toLowerCase();
+        return clientName.includes(q) || clientPrenom.includes(q);
+      });
+    });
+
+    if (!matchPanneau && !matchClient) return false;
   }
 
-  // 📊 Situation du panneau
-  switch (filters.situation) {
-    case 'totalement_occupe':
-      if (!isPanneauTotalementOccupe(panneau, map)) return false;
-      break;
-    case 'partiellement_occupe':
-      if (!isPanneauPartiellementOccupe(panneau, map)) return false;
-      break;
-    case 'totalement_reserve':
-      if (!isPanneauTotalementReserve(panneau, map)) return false;
-      break;
-    case 'partiellement_reserve':
-      if (!isPanneauPartiellementReserve(panneau, map)) return false;
-      break;
-    case 'totalement_libre':
-      if (!isPanneauTotalementLibre(panneau, map)) return false;
-      break;
-    case 'partiellement_libre':
-      if (!isPanneauPartiellementLibre(panneau, map)) return false;
-      break;
-    case 'totalement_en_panne':
-      if (!isPanneauTotalementEnPanne(panneau)) return false;
-      break;
-    case 'partiellement_en_panne':
-      if (!isPanneauPartiellementEnPanne(panneau)) return false;
-      break;
-    default:
-      break;
+  // 📊 Situation du panneau (4 statuts)
+  if (filters.situation && filters.situation !== 'tous') {
+    const statut = getPanneauStatut(panneau, map);
+    if (statut !== filters.situation) return false;
   }
 
   // 📅 Échéance
   if (filters.echeanceActive) {
     const debut = toDate(filters.echeanceDebut);
     const fin = toDate(filters.echeanceFin);
-
-    // Si au moins une date est renseignée
     if (debut || fin) {
       if (!isPanneauDansPeriode(panneau, map, debut, fin)) return false;
     }

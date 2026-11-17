@@ -6,7 +6,9 @@ export const dynamic = 'force-dynamic';
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Loader2, FileText, PackageOpen } from 'lucide-react';
+import {
+  Loader2, FileText, PackageOpen, Sparkles, Receipt,
+} from 'lucide-react';
 import {
   FactureStatsBar,
   FactureFilters,
@@ -39,6 +41,26 @@ interface Facture {
   lignes?: any[];
   tranches?: any[];
   conditions_paiement: string;
+}
+
+// ─── SKELETON PREMIUM ─────────────────────────────────
+function FacturesSkeleton() {
+  return (
+    <div className="w-full space-y-4 animate-pulse">
+      <div className="space-y-2">
+        <div className="h-7 w-64 bg-gray-200 rounded-lg" />
+        <div className="h-3 w-80 bg-gray-200 rounded" />
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6 gap-3">
+        {[1, 2, 3, 4, 5, 6].map((i) => (
+          <div key={i} className="h-24 bg-gray-100 rounded-xl" />
+        ))}
+      </div>
+      {[1, 2, 3].map((i) => (
+        <div key={i} className="h-32 bg-gray-100 rounded-xl" />
+      ))}
+    </div>
+  );
 }
 
 export default function ComptableFacturesPage() {
@@ -119,7 +141,6 @@ export default function ComptableFacturesPage() {
 
   useEffect(() => { setCurrentPage(1); }, [statusFilter, searchTerm]);
 
-  // Compteurs pour les filtres
   const counts = useMemo(() => ({
     TOUS: factures.length,
     EN_ATTENTE: factures.filter(f => f.statut === 'brouillon').length,
@@ -193,9 +214,10 @@ export default function ComptableFacturesPage() {
     } catch { return d; }
   };
 
+  // ✅ FIX : affichage exact (38 000 $ au lieu de 3.8k)
   const formatPrice = (p: number) => {
-    if (typeof p !== 'number' || isNaN(p)) return '0 FC';
-    return p.toLocaleString('fr-FR') + ' FC';
+    if (p === null || p === undefined || isNaN(Number(p))) return '0 $';
+    return `${Math.round(Number(p)).toLocaleString('fr-FR')} $`;
   };
 
   const getStatusBadge = (statut: string) => {
@@ -222,39 +244,36 @@ export default function ComptableFacturesPage() {
 
   // ─── LOADING ─────────────────────────────────────────
   if (loading) {
-    return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] px-4">
-        <div className="relative">
-          <div className="w-16 h-16 rounded-full border-4 border-blue-100 border-t-blue-600 animate-spin" />
-          <FileText className="absolute inset-0 m-auto text-blue-600" size={24} />
-        </div>
-        <p className="mt-4 text-sm sm:text-base text-gray-500 font-medium">
-          Chargement des factures...
-        </p>
-      </div>
-    );
+    return <FacturesSkeleton />;
   }
 
   // ─── RENDER ──────────────────────────────────────────
   return (
     <div className="w-full space-y-4 sm:space-y-5 animate-fadeIn">
 
-      {/* Titre */}
+      {/* TITRE PREMIUM */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-lg sm:text-xl lg:text-2xl font-bold text-gray-800">
+          <h1 className="text-lg sm:text-xl lg:text-2xl font-black text-gray-800 flex items-center gap-2">
+            <Sparkles size={20} className="text-amber-500" />
             Gestion des factures
           </h1>
-          <p className="text-xs sm:text-sm text-gray-500">
-            Consulter, valider, rejeter et encaisser les factures
+          <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
+            Consulter, valider, rejeter et encaisser les factures • <span className="font-bold text-blue-600">USD</span>
           </p>
+        </div>
+        <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 border border-emerald-200 rounded-lg self-start sm:self-auto">
+          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+          <span className="text-[10px] font-bold text-emerald-700 uppercase tracking-wide">
+            {counts.TOUS} facture(s) au total
+          </span>
         </div>
       </div>
 
-      {/* Bandeau stats */}
+      {/* BANDEAU STATS */}
       <FactureStatsBar stats={stats} formatPrice={formatPrice} />
 
-      {/* Filtres */}
+      {/* FILTRES */}
       <FactureFilters
         statusFilter={statusFilter}
         setStatusFilter={handleStatusFilterChange}
@@ -265,18 +284,19 @@ export default function ComptableFacturesPage() {
         counts={counts}
       />
 
-      {/* Erreur */}
+      {/* ERREUR */}
       {error && (
-        <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl p-4 text-sm">
+        <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl p-4 text-sm flex items-center gap-2">
+          <Receipt size={16} />
           {error}
         </div>
       )}
 
-      {/* Liste */}
+      {/* LISTE */}
       <div className="space-y-3">
         {currentFactures.length === 0 ? (
           <div className="bg-white rounded-xl border border-gray-200 shadow-sm flex flex-col items-center justify-center py-16 px-4">
-            <div className="w-20 h-20 rounded-full bg-gray-100 flex items-center justify-center mb-4">
+            <div className="w-20 h-20 rounded-full bg-gradient-to-br from-gray-100 to-gray-50 flex items-center justify-center mb-4 shadow-inner">
               <PackageOpen size={32} className="text-gray-400" />
             </div>
             <p className="text-gray-500 font-bold text-base sm:text-lg">
@@ -322,7 +342,7 @@ export default function ComptableFacturesPage() {
         )}
       </div>
 
-      {/* Pagination */}
+      {/* PAGINATION */}
       <FacturePagination
         currentPage={currentPage}
         totalPages={totalPages}
@@ -330,7 +350,7 @@ export default function ComptableFacturesPage() {
         onPageChange={setCurrentPage}
       />
 
-      {/* Modal */}
+      {/* MODAL */}
       {showValidationModal && selectedFacture && (
         <FactureValidationModal
           facture={selectedFacture}

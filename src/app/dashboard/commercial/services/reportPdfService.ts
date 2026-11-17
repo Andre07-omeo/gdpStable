@@ -2,6 +2,7 @@
 
 import jsPDF from 'jspdf';
 import autoTable, { RowInput } from 'jspdf-autotable';
+import { PanneauFiltersState } from '../components/filters/types'; // ✅ Import du bon type
 
 // ============================================
 // TYPES
@@ -34,24 +35,6 @@ interface PanneauData {
   faces?: FaceData[];
 }
 
-interface PanneauFiltersState {
-  search: string;
-  situation:
-    | 'tous'
-    | 'totalement_occupe'
-    | 'partiellement_occupe'
-    | 'totalement_reserve'
-    | 'partiellement_reserve'
-    | 'totalement_libre'
-    | 'partiellement_libre'
-    | 'totalement_en_panne'
-    | 'partiellement_en_panne';
-  faceSituation: string;
-  echeanceActive: boolean;
-  echeanceDebut: string;
-  echeanceFin: string;
-}
-
 interface ReportOptions {
   panneaux: PanneauData[];
   stats?: any;
@@ -65,7 +48,6 @@ interface ReportOptions {
 function sanitizeText(text: string | null | undefined): string {
   if (!text) return '';
   return String(text)
-    // Accents français → ASCII
     .replace(/[éèêë]/g, 'e')
     .replace(/[ÉÈÊË]/g, 'E')
     .replace(/[àâä]/g, 'a')
@@ -84,7 +66,6 @@ function sanitizeText(text: string | null | undefined): string {
     .replace(/[Œ]/g, 'OE')
     .replace(/[æ]/g, 'ae')
     .replace(/[Æ]/g, 'AE')
-    // Symboles spéciaux
     .replace(/«/g, '"')
     .replace(/»/g, '"')
     .replace(/['']/g, "'")
@@ -132,12 +113,10 @@ function getUserInfoFromStorage(user?: any): {
         localStorage.getItem('user_name');
 
       const storedEmail =
-        localStorage.getItem('user_email') ||
-        localStorage.getItem('userEmail');
+        localStorage.getItem('user_email') || localStorage.getItem('userEmail');
 
       const storedRole =
-        localStorage.getItem('user_profil') ||
-        localStorage.getItem('userRole');
+        localStorage.getItem('user_profil') || localStorage.getItem('userRole');
 
       if (storedName) fullName = storedName;
       if (storedEmail) email = storedEmail;
@@ -158,7 +137,7 @@ function getUserInfoFromStorage(user?: any): {
 }
 
 // ============================================
-// ✅ HELPER : DÉCRIRE LES FILTRES ACTIFS
+// ✅ HELPER : DÉCRIRE LES FILTRES ACTIFS (4 STATUTS)
 // ============================================
 function getFilterDescriptions(filters?: PanneauFiltersState): string[] {
   const descriptions: string[] = [];
@@ -169,21 +148,16 @@ function getFilterDescriptions(filters?: PanneauFiltersState): string[] {
     descriptions.push(`Recherche: "${filters.search}"`);
   }
 
+  // ✅ Nouveaux libellés basés sur tes 4 statuts
   const situationLabels: Record<string, string> = {
-    totalement_occupe: '[BLEU] Totalement OCCUPE',
-    partiellement_occupe: '[BLEU] Partiellement OCCUPE',
-    totalement_reserve: '[JAUNE] Totalement RESERVE',
-    partiellement_reserve: '[JAUNE] Partiellement RESERVE',
-    totalement_libre: '[VERT] Totalement LIBRE',
-    partiellement_libre: '[VERT] Partiellement LIBRE',
-    totalement_en_panne: '[ROUGE] Totalement EN PANNE',
-    partiellement_en_panne: '[ROUGE] Partiellement EN PANNE',
+    libre: '[VERT] LIBRE',
+    occupe: '[BLEU] OCCUPE (avec photo)',
+    reserve: '[JAUNE] RESERVE',
+    en_panne: '[ROUGE] EN PANNE',
   };
 
   if (filters.situation && filters.situation !== 'tous') {
-    descriptions.push(
-      situationLabels[filters.situation] || filters.situation
-    );
+    descriptions.push(situationLabels[filters.situation] || filters.situation);
   }
 
   if (filters.echeanceActive) {
@@ -217,7 +191,6 @@ function formatDateFR(dateStr: string): string {
   if (!dateStr) return '-';
   try {
     const d = new Date(dateStr);
-    // Mois sans accents
     const months = [
       'janv.', 'fevr.', 'mars', 'avr.', 'mai', 'juin',
       'juil.', 'aout', 'sept.', 'oct.', 'nov.', 'dec.',
@@ -249,9 +222,7 @@ async function loadImageAsBase64(url: string): Promise<string | null> {
 // ============================================
 // ✅ GÉNÉRATION DU PDF
 // ============================================
-export async function generateReportPDF(
-  options: ReportOptions
-): Promise<void> {
+export async function generateReportPDF(options: ReportOptions): Promise<void> {
   const { panneaux, stats, user, filters } = options;
 
   const doc = new jsPDF({
@@ -264,19 +235,15 @@ export async function generateReportPDF(
   const pageHeight = doc.internal.pageSize.getHeight();
 
   // ============================================
-  // DATE ET HEURE (sans accents)
+  // DATE ET HEURE
   // ============================================
   const now = new Date();
   const months = [
     'janvier', 'fevrier', 'mars', 'avril', 'mai', 'juin',
     'juillet', 'aout', 'septembre', 'octobre', 'novembre', 'decembre',
   ];
-  const dateStr = `${String(now.getDate()).padStart(2, '0')} ${
-    months[now.getMonth()]
-  } ${now.getFullYear()}`;
-  const timeStr = `${String(now.getHours()).padStart(2, '0')}h${String(
-    now.getMinutes()
-  ).padStart(2, '0')}`;
+  const dateStr = `${String(now.getDate()).padStart(2, '0')} ${months[now.getMonth()]} ${now.getFullYear()}`;
+  const timeStr = `${String(now.getHours()).padStart(2, '0')}h${String(now.getMinutes()).padStart(2, '0')}`;
   const fullDate = `${dateStr} a ${timeStr}`;
 
   // ============================================
@@ -308,7 +275,6 @@ export async function generateReportPDF(
   doc.setFillColor(251, 191, 36);
   doc.rect(0, headerHeight - 1.5, pageWidth, 1.5, 'F');
 
-  // Logo
   try {
     const logoBase64 = await loadImageAsBase64('/icons/icon-192x192.png');
     if (logoBase64) {
@@ -318,19 +284,16 @@ export async function generateReportPDF(
     console.warn('Logo non trouve');
   }
 
-  // Titre
   doc.setTextColor(255, 255, 255);
   doc.setFontSize(15);
   doc.setFont('helvetica', 'bold');
   doc.text(reportTitle, 32, 11);
 
-  // Sous-titre
   doc.setFontSize(8);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(191, 219, 254);
   doc.text(`Imprime le ${fullDate}`, 32, 17);
 
-  // Ligne des filtres
   if (hasActiveFilters) {
     doc.setFillColor(251, 191, 36);
     doc.roundedRect(32, 20, pageWidth - 90, 9, 1.5, 1.5, 'F');
@@ -338,15 +301,11 @@ export async function generateReportPDF(
     doc.setTextColor(0, 61, 115);
     doc.setFontSize(7.5);
     doc.setFont('helvetica', 'bold');
-    doc.text(
-      `Filtres: ${filterDescriptions.join('  |  ')}`,
-      34,
-      25.5,
-      { maxWidth: pageWidth - 100 }
-    );
+    doc.text(`Filtres: ${filterDescriptions.join('  |  ')}`, 34, 25.5, {
+      maxWidth: pageWidth - 100,
+    });
   }
 
-  // Utilisateur
   doc.setFontSize(9);
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
@@ -449,7 +408,6 @@ export async function generateReportPDF(
 
   yPosition += cardHeight + 4;
 
-  // Bandeau pannes
   if (totalPanneauxEnPanne > 0 || totalFacesEnPanne > 0) {
     doc.setFillColor(254, 226, 226);
     doc.setDrawColor(220, 38, 38);
@@ -555,7 +513,6 @@ export async function generateReportPDF(
       },
     ]);
 
-    // Raison panneau en panne
     if (panneauEnPanne && panneau.raison_probleme) {
       tableBody.push([
         { content: '', styles: { fillColor: [254, 226, 226] } },
@@ -575,7 +532,6 @@ export async function generateReportPDF(
       ]);
     }
 
-    // Faces
     faces.forEach((face, fIdx) => {
       const faceEnPanne = isFaceEnPanne(face);
       const client = sanitizeText(face.client_nom || '-');
@@ -638,7 +594,6 @@ export async function generateReportPDF(
         },
       ]);
 
-      // Raison face en panne
       if (faceEnPanne && face.raison_probleme) {
         tableBody.push([
           { content: '', styles: { fillColor: [254, 226, 226] } },
@@ -658,7 +613,6 @@ export async function generateReportPDF(
         ]);
       }
 
-      // Dates
       if (dates !== '-') {
         tableBody.push([
           { content: '', styles: { fillColor: [250, 250, 250] } },
@@ -758,10 +712,8 @@ export async function generateReportPDF(
       4: { cellWidth: 28, halign: 'center' },
       5: { cellWidth: 48 },
     },
-        margin: { left: 10, right: 10, top: 30 },
+    margin: { left: 10, right: 10, top: 30 },
     didDrawPage: () => {
-      // jspdf-autotable ajoute getNumberOfPages() et getCurrentPageInfo()
-      // mais les types ne les exposent pas → cast en any
       const pageCount = (doc as any).getNumberOfPages();
       const currentPage = (doc as any).getCurrentPageInfo().pageNumber;
 
@@ -777,21 +729,15 @@ export async function generateReportPDF(
       doc.setFontSize(7.5);
       doc.setFont('helvetica', 'normal');
       doc.setTextColor(120, 120, 120);
-      doc.text(
-        `Page ${currentPage} / ${pageCount}`,
-        pageWidth / 2,
-        pageHeight - 6,
-        { align: 'center' }
-      );
+      doc.text(`Page ${currentPage} / ${pageCount}`, pageWidth / 2, pageHeight - 6, {
+        align: 'center',
+      });
 
       doc.setFontSize(7);
       doc.setTextColor(120, 120, 120);
-      doc.text(
-        `${fullDate} - ${userName}`,
-        pageWidth - 14,
-        pageHeight - 6,
-        { align: 'right' }
-      );
+      doc.text(`${fullDate} - ${userName}`, pageWidth - 14, pageHeight - 6, {
+        align: 'right',
+      });
     },
   });
 
