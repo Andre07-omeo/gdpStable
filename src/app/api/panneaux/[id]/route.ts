@@ -15,6 +15,7 @@ const pool = mysql.createPool({
 });
 
 // ================= GET : récupérer un panneau avec ses faces =================
+// ================= GET : récupérer un panneau avec ses faces =================
 export async function GET(
   _request: NextRequest,
   { params }: { params: { id: string } }
@@ -25,8 +26,30 @@ export async function GET(
       return NextResponse.json({ error: 'ID invalide' }, { status: 400 });
     }
 
+    // ✅ 1. Récupérer le panneau (colonnes réelles de la table)
     const [panneaux] = await pool.query(
-      `SELECT * FROM panneau WHERE id_panneau = ?`,
+      `SELECT 
+         id_panneau,
+         nom,
+         adresse,
+         latitude,
+         longitude,
+         etat,
+         created_at,
+         updated_at,
+         commune,
+         province,
+         ville,
+         pays_id,
+         province_id,
+         ville_id,
+         commune_id,
+         created_by,
+         precision_gps,
+         date_creation,
+         dimension
+       FROM panneau 
+       WHERE id_panneau = ?`,
       [id]
     );
     const panneau = (panneaux as any[])[0];
@@ -34,6 +57,20 @@ export async function GET(
       return NextResponse.json({ error: 'Panneau introuvable' }, { status: 404 });
     }
 
+    // ✅ 2. Déduire hauteur et largeur depuis "dimension" ("9 X 6" → 9 et 6)
+    let hauteur: number | null = null;
+    let largeur: number | null = null;
+    if (panneau.dimension) {
+      const match = String(panneau.dimension).match(/([\d.]+)\s*[xX×]\s*([\d.]+)/);
+      if (match) {
+        const h = parseFloat(match[1]);
+        const l = parseFloat(match[2]);
+        hauteur = isNaN(h) ? null : h;
+        largeur = isNaN(l) ? null : l;
+      }
+    }
+
+    // ✅ 3. Récupérer les faces
     const [faces] = await pool.query(
       `SELECT
          f.id_face,
@@ -47,16 +84,24 @@ export async function GET(
          tf.est_scroller
        FROM face f
        LEFT JOIN type_face tf ON tf.id_type_face = f.id_type_face
-       WHERE f.id_panneau = ?`,
+       WHERE f.id_panneau = ?
+       ORDER BY f.id_face ASC`,
       [id]
     );
 
+    // ✅ 4. Construire l'objet final avec hauteur/largeur
+    const payload = {
+      ...panneau,
+      hauteur,   // ← ajouté (déduit de dimension)
+      largeur,   // ← ajouté (déduit de dimension)
+      faces: faces as any[],
+    };
+
+    // ✅ 5. Renvoyer les données À LA RACINE **ET** dans "data" (compatibilité)
     return NextResponse.json({
       success: true,
-      data: {
-        ...panneau,
-        faces: faces as any[],
-      },
+      ...payload,   // ← à la racine : json.pays_id fonctionne
+      data: payload, // ← dans data : json.data.pays_id fonctionne aussi
     });
   } catch (error) {
     console.error('❌ Erreur GET panneau:', error);

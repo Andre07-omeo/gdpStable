@@ -25,6 +25,8 @@ import PanneauForm from './components/PanneauForm';
 import LocalisationManager from './components/LocalisationManager';
 // ✨ AJOUT : import du composant AffichagesManager
 import AffichagesManager from './components/AffichagesManager';
+// ✅ NOUVEAU : import du composant ReservationsManager
+import ReservationsManager from './components/ReservationsManager';
 
 const MapComponent = nextDynamic(() => import('./components/MapComponent'), {
   ssr: false,
@@ -167,14 +169,20 @@ export default function SupervisorPage() {
   };
 
   // ✅ NOUVEAU : Ouvrir le formulaire en mode édition
+  // 🔧 CORRECTION : on passe `json` (et non `json.data`) car l'API GET
+  //    renvoie les champs à la racine ET dans .data
   const handleEditPanneau = async (panneau: any) => {
     try {
       const res = await fetch(`/api/panneaux/${panneau.id_panneau}`);
       const json = await res.json();
-      if (json.success && json.data) {
-        setPanneauToEdit(json.data);
+
+      console.log('📥 Réponse GET /api/panneaux/' + panneau.id_panneau + ':', json);
+
+      if (json.success) {
+        setPanneauToEdit(json);   // ✅ tout l'objet (champs à la racine + dans .data)
         setIsFormOpen(true);
       } else {
+        // Fallback : utiliser les données déjà chargées dans la liste
         setPanneauToEdit(panneau);
         setIsFormOpen(true);
       }
@@ -485,6 +493,9 @@ export default function SupervisorPage() {
 
         {/* ============ AFFICHAGES ============ */}
         {activeView === 'affichages' && <AffichagesManager user={user} />}
+
+        {/* ============ RÉSERVATIONS ============ */}
+        {activeView === 'reservations' && <ReservationsManager user={user} />}
 
         {/* ============ PANNEAUX ============ */}
         {activeView === 'panneaux' && (

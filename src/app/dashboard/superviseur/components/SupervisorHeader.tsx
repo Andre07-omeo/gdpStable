@@ -20,7 +20,9 @@ export type SupervisorView =
   | 'map'
   | 'panneaux'
   | 'localisation'
-  | 'affichages';
+  | 'affichages'
+  | 'reservations';   // ✅ AJOUT
+
 
 interface SupervisorHeaderProps {
   user: any;
@@ -39,12 +41,14 @@ const NAV_ITEMS: {
   shortLabel: string;
   icon: any;
 }[] = [
-  { key: 'dashboard',    label: 'Tableau de bord', shortLabel: 'Tableau',    icon: LayoutDashboard },
-  { key: 'panneaux',     label: 'Panneaux',        shortLabel: 'Panneaux',   icon: Building },
-  { key: 'localisation', label: 'Enregistrement',  shortLabel: 'Enreg.',     icon: Globe },
-  { key: 'affichages',   label: 'Affichages',      shortLabel: 'Affich.',    icon: ImageIcon },
-  { key: 'map',          label: 'Carte',           shortLabel: 'Carte',      icon: MapPin },
-];
+    { key: 'dashboard', label: 'Tableau de bord', shortLabel: 'Tableau', icon: LayoutDashboard },
+    { key: 'panneaux', label: 'Panneaux', shortLabel: 'Panneaux', icon: Building },
+      { key: 'reservations', label: 'Réservations',    shortLabel: 'Résa.',      icon: Calendar },  // ✅ AJOUT
+
+    { key: 'localisation', label: 'Enregistrement', shortLabel: 'Enreg.', icon: Globe },
+    { key: 'affichages', label: 'Affichages', shortLabel: 'Affich.', icon: ImageIcon },
+    { key: 'map', label: 'Carte', shortLabel: 'Carte', icon: MapPin },
+  ];
 
 export default function SupervisorHeader({
   user,
@@ -64,9 +68,9 @@ export default function SupervisorHeader({
   };
 
   const notifications = [
-    { id: 1, title: 'Nouveau panneau à valider',  time: 'Il y a 2 min',  type: 'warning' },
+    { id: 1, title: 'Nouveau panneau à valider', time: 'Il y a 2 min', type: 'warning' },
     { id: 2, title: 'Réservation #1234 confirmée', time: 'Il y a 15 min', type: 'success' },
-    { id: 3, title: 'Maintenance planifiée',       time: 'Il y a 1 heure', type: 'info' },
+    { id: 3, title: 'Maintenance planifiée', time: 'Il y a 1 heure', type: 'info' },
   ];
 
   const getInitials = () => {
@@ -131,11 +135,10 @@ export default function SupervisorHeader({
                   <button
                     key={item.key}
                     onClick={() => onViewChange(item.key)}
-                    className={`flex items-center gap-2 px-3 lg:px-4 py-2 rounded-xl text-sm font-bold transition-all ${
-                      isActive
+                    className={`flex items-center gap-2 px-3 lg:px-4 py-2 rounded-xl text-sm font-bold transition-all ${isActive
                         ? 'bg-white/20 text-white shadow-lg shadow-white/10'
                         : 'text-blue-200 hover:text-white hover:bg-white/10'
-                    }`}
+                      }`}
                     title={item.label}
                   >
                     <Icon size={16} />
@@ -177,13 +180,12 @@ export default function SupervisorHeader({
                         >
                           <div className="flex items-start gap-3">
                             <div
-                              className={`w-2 h-2 rounded-full mt-1.5 ${
-                                notif.type === 'warning'
+                              className={`w-2 h-2 rounded-full mt-1.5 ${notif.type === 'warning'
                                   ? 'bg-amber-500'
                                   : notif.type === 'success'
-                                  ? 'bg-emerald-500'
-                                  : 'bg-blue-500'
-                              }`}
+                                    ? 'bg-emerald-500'
+                                    : 'bg-blue-500'
+                                }`}
                             />
                             <div className="flex-1">
                               <p className="text-sm font-medium text-gray-800">{notif.title}</p>
@@ -307,11 +309,10 @@ export default function SupervisorHeader({
                     onViewChange(item.key);
                     setIsMenuOpen(false);
                   }}
-                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition ${
-                    isActive
+                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition ${isActive
                       ? 'bg-white/20 text-white'
                       : 'text-blue-200 hover:text-white hover:bg-white/10'
-                  }`}
+                    }`}
                 >
                   <Icon size={18} />
                   <span className="font-bold">{item.label}</span>

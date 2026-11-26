@@ -2,7 +2,8 @@
 
 export const dynamic = 'force-dynamic';
 
-// components/locations/SimpleLocationSelector.tsximport { useState, useEffect } from 'react';
+// components/locations/SimpleLocationSelector.tsx
+import { useState, useEffect, useRef } from 'react';
 
 interface SimpleLocationSelectorProps {
     value?: {
@@ -44,6 +45,14 @@ export function SimpleLocationSelector({
         communes: false
     });
 
+    // ✅ Refs pour tracker si c'est le premier chargement (pré-remplissage)
+    const isFirstProvincesLoad = useRef(true);
+    const isFirstVillesLoad = useRef(true);
+    const isFirstCommunesLoad = useRef(true);
+    
+    // ✅ Ref pour tracker si l'utilisateur a déjà interagi
+    const userHasInteracted = useRef(false);
+
     const fetchLocations = async (type: string, parentId?: number) => {
         try {
             const url = parentId 
@@ -61,7 +70,7 @@ export function SimpleLocationSelector({
         }
     };
 
-    // Chargement des pays - UN SEUL useEffect
+    // ✅ Chargement initial des pays + sync avec value
     useEffect(() => {
         console.log('🔄 Chargement des pays...');
         setLoading(prev => ({ ...prev, pays: true }));
@@ -77,6 +86,16 @@ export function SimpleLocationSelector({
         });
     }, []);
 
+    // ✅ Sync quand `value` change (ex: ouverture en mode édition)
+    useEffect(() => {
+        console.log('🔄 value prop changée:', value);
+        if (value.paysId !== undefined) setSelectedPays(value.paysId);
+        if (value.provinceId !== undefined) setSelectedProvince(value.provinceId);
+        if (value.villeId !== undefined) setSelectedVille(value.villeId);
+        if (value.communeId !== undefined) setSelectedCommune(value.communeId);
+    }, [value.paysId, value.provinceId, value.villeId, value.communeId]);
+
+    // ✅ Chargement des provinces quand selectedPays change
     useEffect(() => {
         console.log('🔄 selectedPays changé:', selectedPays);
         if (selectedPays) {
@@ -86,26 +105,27 @@ export function SimpleLocationSelector({
                 if (Array.isArray(data)) {
                     setProvincesList(data);
                 } else {
-                    console.error('❌ Les provinces ne sont pas un tableau:', data);
                     setProvincesList([]);
                 }
-                setSelectedProvince(undefined);
-                setVillesList([]);
-                setSelectedVille(undefined);
-                setCommunesList([]);
-                setSelectedCommune(undefined);
+                // ✅ Ne reset les enfants QUE si c'est un changement utilisateur
+                if (!isFirstProvincesLoad.current && userHasInteracted.current) {
+                    setSelectedProvince(undefined);
+                    setVillesList([]);
+                    setSelectedVille(undefined);
+                    setCommunesList([]);
+                    setSelectedCommune(undefined);
+                }
+                isFirstProvincesLoad.current = false;
                 setLoading(prev => ({ ...prev, provinces: false }));
             });
         } else {
             setProvincesList([]);
-            setSelectedProvince(undefined);
             setVillesList([]);
-            setSelectedVille(undefined);
             setCommunesList([]);
-            setSelectedCommune(undefined);
         }
     }, [selectedPays]);
 
+    // ✅ Chargement des villes quand selectedProvince change
     useEffect(() => {
         console.log('🔄 selectedProvince changé:', selectedProvince);
         if (selectedProvince) {
@@ -115,22 +135,24 @@ export function SimpleLocationSelector({
                 if (Array.isArray(data)) {
                     setVillesList(data);
                 } else {
-                    console.error('❌ Les villes ne sont pas un tableau:', data);
                     setVillesList([]);
                 }
-                setSelectedVille(undefined);
-                setCommunesList([]);
-                setSelectedCommune(undefined);
+                // ✅ Ne reset les enfants QUE si c'est un changement utilisateur
+                if (!isFirstVillesLoad.current && userHasInteracted.current) {
+                    setSelectedVille(undefined);
+                    setCommunesList([]);
+                    setSelectedCommune(undefined);
+                }
+                isFirstVillesLoad.current = false;
                 setLoading(prev => ({ ...prev, villes: false }));
             });
         } else {
             setVillesList([]);
-            setSelectedVille(undefined);
             setCommunesList([]);
-            setSelectedCommune(undefined);
         }
     }, [selectedProvince]);
 
+    // ✅ Chargement des communes quand selectedVille change
     useEffect(() => {
         console.log('🔄 selectedVille changé:', selectedVille);
         if (selectedVille) {
@@ -140,21 +162,23 @@ export function SimpleLocationSelector({
                 if (Array.isArray(data)) {
                     setCommunesList(data);
                 } else {
-                    console.error('❌ Les communes ne sont pas un tableau:', data);
                     setCommunesList([]);
                 }
-                setSelectedCommune(undefined);
+                // ✅ Ne reset la commune QUE si c'est un changement utilisateur
+                if (!isFirstCommunesLoad.current && userHasInteracted.current) {
+                    setSelectedCommune(undefined);
+                }
+                isFirstCommunesLoad.current = false;
                 setLoading(prev => ({ ...prev, communes: false }));
             });
         } else {
             setCommunesList([]);
-            setSelectedCommune(undefined);
         }
     }, [selectedVille]);
 
-    // Notifier le parent des changements
+    // ✅ Notifier le parent UNIQUEMENT quand l'utilisateur change quelque chose
     useEffect(() => {
-        if (onChange) {
+        if (onChange && userHasInteracted.current) {
             const selection = {
                 paysId: selectedPays,
                 provinceId: selectedProvince,
@@ -176,6 +200,7 @@ export function SimpleLocationSelector({
                     onChange={(e) => {
                         const value = e.target.value;
                         console.log('🔄 Pays sélectionné:', value);
+                        userHasInteracted.current = true;
                         setSelectedPays(value ? parseInt(value) : undefined);
                     }}
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
@@ -200,6 +225,7 @@ export function SimpleLocationSelector({
                         onChange={(e) => {
                             const value = e.target.value;
                             console.log('🔄 Province sélectionnée:', value);
+                            userHasInteracted.current = true;
                             setSelectedProvince(value ? parseInt(value) : undefined);
                         }}
                         className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
@@ -225,6 +251,7 @@ export function SimpleLocationSelector({
                         onChange={(e) => {
                             const value = e.target.value;
                             console.log('🔄 Ville sélectionnée:', value);
+                            userHasInteracted.current = true;
                             setSelectedVille(value ? parseInt(value) : undefined);
                         }}
                         className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
@@ -250,6 +277,7 @@ export function SimpleLocationSelector({
                         onChange={(e) => {
                             const value = e.target.value;
                             console.log('🔄 Commune sélectionnée:', value);
+                            userHasInteracted.current = true;
                             setSelectedCommune(value ? parseInt(value) : undefined);
                         }}
                         className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"

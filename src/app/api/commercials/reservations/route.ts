@@ -128,12 +128,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 3. Numéro de commande
-    const [countResult] = await connection.query<RowDataPacket[]>(
-      `SELECT COUNT(*) as total FROM reservation`
+    // 3. ✅ CORRECTION : Génération du numéro de commande basée sur le MAX existant
+    const [maxResult] = await connection.query<RowDataPacket[]>(
+      `SELECT MAX(CAST(SUBSTRING(numero_commande, 5) AS UNSIGNED)) as max_num 
+       FROM reservation 
+       WHERE numero_commande LIKE 'CMD-%'`
     );
-    const total = countResult[0].total;
-    const numero_commande = `CMD-${String(total + 1).padStart(4, '0')}`;
+    const lastNumber = maxResult[0]?.max_num || 0;
+    const numero_commande = `CMD-${String(lastNumber + 1).padStart(4, '0')}`;
 
     // 4. Créer la réservation
     const [reservationResult] = await connection.query<mysql.ResultSetHeader>(
