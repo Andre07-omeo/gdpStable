@@ -2,13 +2,8 @@
 
 export const dynamic = 'force-dynamic';
 
-// src/app/dashboard/commercial/components/MapComponent.tsx
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
-import { Map as GoogleMap, useMap } from '@vis.gl/react-google-maps';
-import { MapMarkers } from './map/MapMarkers';
-import { MapControls } from './map/MapControls';
 import { PanneauDetailModal } from './map/PanneauDetailModal';
-import { GoogleMapProvider, GOOGLE_MAPS_MAP_ID } from './map/GoogleMapProvider';
 import { PanneauMap, FaceMap } from './map/types';
 import { useCart } from '@/context/CartContext';
 
@@ -20,63 +15,40 @@ import {
   ReservationsMap,
 } from './filters/reservationsLoader';
 
-// 🎯 Centre par défaut (Kinshasa)
-const DEFAULT_CENTER = { lat: -4.325, lng: 15.322 };
-const DEFAULT_ZOOM = 12;
+const DEFAULT_CENTER: [number, number] = [-4.325, 15.322];
+const DEFAULT_ZOOM = 14;
 
-// 🎨 Styles pour le mode NUIT (dark)
-const DARK_MAP_STYLE: any[] = [
-  { elementType: 'geometry', stylers: [{ color: '#1a1f2e' }] },
-  { elementType: 'labels.text.stroke', stylers: [{ color: '#1a1f2e' }] },
-  { elementType: 'labels.text.fill', stylers: [{ color: '#8b95a8' }] },
-  {
-    featureType: 'administrative.locality',
-    elementType: 'labels.text.fill',
-    stylers: [{ color: '#c4a35a' }],
-  },
-  {
-    featureType: 'poi',
-    elementType: 'labels.text.fill',
-    stylers: [{ color: '#8b95a8' }],
-  },
-  {
-    featureType: 'poi.park',
-    elementType: 'geometry',
-    stylers: [{ color: '#1e2a1e' }],
-  },
-  {
-    featureType: 'road',
-    elementType: 'geometry',
-    stylers: [{ color: '#2c3444' }],
-  },
-  {
-    featureType: 'road',
-    elementType: 'geometry.stroke',
-    stylers: [{ color: '#1a1f2e' }],
-  },
-  {
-    featureType: 'road.highway',
-    elementType: 'geometry',
-    stylers: [{ color: '#3d4a5e' }],
-  },
-  {
-    featureType: 'transit',
-    elementType: 'geometry',
-    stylers: [{ color: '#2c3444' }],
-  },
-  {
-    featureType: 'water',
-    elementType: 'geometry',
-    stylers: [{ color: '#0e1621' }],
-  },
-  {
-    featureType: 'water',
-    elementType: 'labels.text.fill',
-    stylers: [{ color: '#4a5a78' }],
-  },
-];
+type MapMode = 'plan' | 'nuit' | 'satellite' | 'osm';
 
-type MapMode = 'plan' | 'nuit' | 'satellite';
+const TILE_URLS: Record<
+  MapMode,
+  { url: string; attribution: string; maxZoom: number; filter?: string }
+> = {
+  plan: {
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Tiles &copy; Esri &mdash; Source: Esri, USGS, NOAA',
+    maxZoom: 19,
+    filter: 'saturate(0.55) brightness(1.04)',
+  },
+  nuit: {
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Tiles &copy; Esri &mdash; Source: Esri, USGS, NOAA',
+    maxZoom: 19,
+    filter: 'invert(100%) hue-rotate(180deg) brightness(90%) contrast(105%)',
+  },
+  satellite: {
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics',
+    maxZoom: 19,
+    filter: 'none',
+  },
+  osm: {
+    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    attribution: '&copy; OpenStreetMap contributors',
+    maxZoom: 19,
+    filter: 'none',
+  },
+};
 
 interface MapComponentProps {
   panneaux?: PanneauMap[];
@@ -103,56 +75,6 @@ const DEFAULT_FILTERS: PanneauFiltersState = {
   echeanceFin: '',
 };
 
-/**
- * 🔄 Synchronise la vue de la carte quand `center` change
- */
-function MapCenterController({
-  center,
-  trigger,
-  zoom,
-}: {
-  center: { lat: number; lng: number };
-  trigger: number;
-  zoom?: number;
-}) {
-  const map = useMap();
-  const lastTrigger = useRef(trigger);
-
-  useEffect(() => {
-    if (!map) return;
-    if (lastTrigger.current !== trigger) {
-      lastTrigger.current = trigger;
-      map.panTo(center);
-      if (zoom) map.setZoom(zoom);
-    }
-  }, [center, trigger, zoom, map]);
-
-  return null;
-}
-
-/**
- * 🎨 Applique le mode d'affichage (clair / nuit / satellite)
- */
-function MapStyleController({ mode }: { mode: MapMode }) {
-  const map = useMap();
-
-  useEffect(() => {
-    if (!map) return;
-    if (mode === 'nuit') {
-      map.setOptions({ mapTypeId: 'roadmap', styles: DARK_MAP_STYLE });
-    } else if (mode === 'satellite') {
-      map.setOptions({ mapTypeId: 'hybrid', styles: [] });
-    } else {
-      map.setOptions({ mapTypeId: 'roadmap', styles: [] });
-    }
-  }, [mode, map]);
-
-  return null;
-}
-
-/**
- * 🎛️ UI du sélecteur de mode (flottant)
- */
 function MapModeSwitcher({
   mode,
   onChange,
@@ -164,23 +86,27 @@ function MapModeSwitcher({
     { id: 'plan', label: 'Clair', icon: '☀️' },
     { id: 'nuit', label: 'Nuit', icon: '🌙' },
     { id: 'satellite', label: 'Satellite', icon: '🛰️' },
+    { id: 'osm', label: 'OSM', icon: '🗺️' },
   ];
 
   return (
-    <div className="absolute top-3 right-3 sm:top-4 sm:right-4 z-[15] flex gap-1 bg-white/95 backdrop-blur-md rounded-full shadow-lg border border-gray-200 p-1">
+    <div className="absolute top-2.5 right-2.5 sm:top-4 sm:right-4 2xl:top-6 2xl:right-6 z-[500] max-w-[calc(100vw-6.5rem)] sm:max-w-none overflow-x-auto flex gap-1 2xl:gap-1.5 bg-white/95 backdrop-blur-md rounded-full shadow-lg border border-gray-200 p-1 2xl:p-1.5">
       {options.map((opt) => (
         <button
           key={opt.id}
+          type="button"
           onClick={() => onChange(opt.id)}
-          className={`flex items-center gap-1 px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-full text-[10px] sm:text-xs font-bold transition-all active:scale-95 ${
+          className={`shrink-0 flex items-center gap-1 2xl:gap-1.5 px-2 py-1.5 sm:px-3 sm:py-2 2xl:px-4 2xl:py-2.5 min-[2200px]:px-5 min-[2200px]:py-3 rounded-full text-[10px] sm:text-xs 2xl:text-sm min-[2200px]:text-base font-bold transition-all active:scale-95 ${
             mode === opt.id
               ? 'bg-blue-600 text-white shadow-md'
               : 'text-gray-600 hover:bg-gray-100'
           }`}
           title={opt.label}
         >
-          <span className="text-sm sm:text-base leading-none">{opt.icon}</span>
-          <span className="hidden xs:inline sm:inline">{opt.label}</span>
+          <span className="text-xs sm:text-sm 2xl:text-base min-[2200px]:text-lg leading-none">
+            {opt.icon}
+          </span>
+          <span className="hidden sm:inline">{opt.label}</span>
         </button>
       ))}
     </div>
@@ -196,9 +122,8 @@ export default function MapComponent({
   onReserveClick,
   onAddToCart,
 }: MapComponentProps) {
-  const [center, setCenter] = useState(DEFAULT_CENTER);
-  const [centerTrigger, setCenterTrigger] = useState(0);
-  const [zoom, setZoom] = useState(DEFAULT_ZOOM);
+  const [center, setCenter] = useState<[number, number]>(DEFAULT_CENTER);
+  const [zoom] = useState(DEFAULT_ZOOM);
   const [isMounted, setIsMounted] = useState(false);
   const [mapMode, setMapMode] = useState<MapMode>('plan');
 
@@ -212,6 +137,11 @@ export default function MapComponent({
     reservationsMapProp || (new globalThis.Map() as ReservationsMap)
   );
 
+  const mapContainerRef = useRef<HTMLDivElement | null>(null);
+  const leafletRef = useRef<any>(null);
+  const mapInstanceRef = useRef<any>(null);
+  const tileLayerRef = useRef<any>(null);
+  const markersLayerRef = useRef<any>(null);
   const hasCenteredOnUser = useRef(false);
 
   const cart = useCart() as any;
@@ -270,7 +200,24 @@ export default function MapComponent({
     [isInCart, addItem, removeItem, onAddToCart]
   );
 
-  // Réservations
+  const fetchPanneaux = useCallback(async () => {
+    setLoading(true);
+    try {
+      const response = await fetch('/api/panneaux', {
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+      });
+      if (!response.ok) throw new Error(`Erreur ${response.status}`);
+      const data = await response.json();
+      setPanneaux(data);
+    } catch (error) {
+      console.error('❌ Erreur chargement panneaux:', error);
+      if (panneauxProps.length > 0) setPanneaux(panneauxProps);
+    } finally {
+      setLoading(false);
+    }
+  }, [panneauxProps]);
+
   useEffect(() => {
     if (reservationsMapProp) {
       setReservationsMap(reservationsMapProp);
@@ -279,72 +226,194 @@ export default function MapComponent({
     }
   }, [reservationsMapProp]);
 
-  // Panneaux
   useEffect(() => {
-    const fetchPanneaux = async () => {
-      setLoading(true);
-      try {
-        const response = await fetch('/api/panneaux', {
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-        });
-        if (!response.ok) throw new Error(`Erreur ${response.status}`);
-        const data = await response.json();
-        setPanneaux(data);
-      } catch (error) {
-        console.error('❌ Erreur chargement panneaux:', error);
-        if (panneauxProps.length > 0) setPanneaux(panneauxProps);
-      } finally {
-        setLoading(false);
-      }
-    };
     fetchPanneaux();
-  }, [panneauxProps]);
+  }, [fetchPanneaux]);
 
-  useEffect(() => setIsMounted(true), []);
+  useEffect(() => {
+    setIsMounted(true);
+    if (!document.getElementById('leaflet-css')) {
+      const link = document.createElement('link');
+      link.id = 'leaflet-css';
+      link.rel = 'stylesheet';
+      link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+      document.head.appendChild(link);
+    }
+  }, []);
 
   useEffect(() => {
     if (userLocation && !hasCenteredOnUser.current) {
       hasCenteredOnUser.current = true;
-      setCenter({ lat: userLocation.lat, lng: userLocation.lng });
-      setCenterTrigger((t) => t + 1);
+      setCenter([userLocation.lat, userLocation.lng]);
     }
   }, [userLocation]);
-
-  const handleMarkerClick = (panneau: PanneauMap) => {
-    setSelectedPanneau(panneau);
-    setIsModalOpen(true);
-    if (onMarkerClick) onMarkerClick(panneau);
-  };
-
-  const handleCloseModal = () => {
-    setIsModalOpen(false);
-    setSelectedPanneau(null);
-  };
-
-  const handleRecenterOnUser = () => {
-    if (userLocation) {
-      setCenter({ lat: userLocation.lat, lng: userLocation.lng });
-      setZoom(15);
-      setCenterTrigger((t) => t + 1);
-    }
-  };
 
   const panneauxFiltres = useMemo(() => {
     return filterPanneaux(panneaux, filters, reservationsMap);
   }, [panneaux, filters, reservationsMap]);
 
-  // ✅ Container : prend TOUTE la hauteur disponible du parent
-  //    Le parent DOIT avoir une hauteur définie (flex-1 min-h-0 dans un h-screen flex)
+  const panneauxAvecCoordonnees = useMemo(() => {
+    return panneauxFiltres.filter((p) => {
+      const lat = Number(p.latitude) || 0;
+      const lng = Number(p.longitude) || 0;
+      return Boolean(lat && lng);
+    });
+  }, [panneauxFiltres]);
+
+  const applyTileLayer = useCallback(
+    (L: any, map: any, mode: MapMode) => {
+      if (!L || !map) return;
+
+      if (tileLayerRef.current) {
+        map.removeLayer(tileLayerRef.current);
+      }
+
+      const config = TILE_URLS[mode];
+      tileLayerRef.current = L.tileLayer(config.url, {
+        attribution: config.attribution,
+        maxZoom: config.maxZoom,
+      }).addTo(map);
+
+      const tilePane = mapContainerRef.current?.querySelector(
+        '.leaflet-tile-pane'
+      ) as HTMLElement | null;
+      if (tilePane) {
+        tilePane.style.filter = config.filter || 'none';
+      }
+    },
+    []
+  );
+
+  const renderMarkers = useCallback(
+    (L: any, markersLayer: any) => {
+      if (!L || !markersLayer) return;
+      markersLayer.clearLayers();
+
+      const isLargeScreen =
+        typeof window !== 'undefined' && window.innerWidth >= 2000;
+      const panneauRadius = isLargeScreen ? 13 : 9;
+      const userRadius = isLargeScreen ? 11 : 7;
+
+      panneauxAvecCoordonnees.forEach((panneau) => {
+        const lat = Number(panneau.latitude);
+        const lng = Number(panneau.longitude);
+
+        const marker = L.circleMarker([lat, lng], {
+          radius: panneauRadius,
+          fillColor: '#2563eb',
+          color: '#ffffff',
+          weight: isLargeScreen ? 3 : 2,
+          opacity: 1,
+          fillOpacity: 0.95,
+        });
+
+        marker.bindTooltip(panneau.nom || 'Panneau', {
+          direction: 'top',
+        });
+
+        marker.on('click', () => {
+          setSelectedPanneau(panneau);
+          setIsModalOpen(true);
+          if (onMarkerClick) onMarkerClick(panneau);
+        });
+
+        marker.addTo(markersLayer);
+      });
+
+      if (userLocation) {
+        L.circleMarker([userLocation.lat, userLocation.lng], {
+          radius: userRadius,
+          fillColor: '#16a34a',
+          color: '#ffffff',
+          weight: isLargeScreen ? 3 : 2,
+          opacity: 1,
+          fillOpacity: 1,
+        })
+          .bindTooltip('Ma position')
+          .addTo(markersLayer);
+      }
+    },
+    [panneauxAvecCoordonnees, userLocation, onMarkerClick]
+  );
+
+  // Initialisation dynamique de Leaflet + ResizeObserver (phone -> 4K)
+  useEffect(() => {
+    if (!isMounted || loading || panneauxAvecCoordonnees.length === 0) return;
+    if (!mapContainerRef.current || mapInstanceRef.current) return;
+
+    let cancelled = false;
+    let resizeObserver: ResizeObserver | null = null;
+
+    (async () => {
+      const leafletModule = await import('leaflet');
+      const L = leafletModule.default || leafletModule;
+      if (cancelled || !mapContainerRef.current) return;
+
+      leafletRef.current = L;
+
+      const map = L.map(mapContainerRef.current, {
+        center,
+        zoom,
+        zoomControl: false,
+      });
+
+      const markersLayer = L.layerGroup().addTo(map);
+
+      mapInstanceRef.current = map;
+      markersLayerRef.current = markersLayer;
+
+      applyTileLayer(L, map, mapMode);
+      renderMarkers(L, markersLayer);
+
+      resizeObserver = new ResizeObserver(() => {
+        map.invalidateSize({ animate: false });
+      });
+      resizeObserver.observe(mapContainerRef.current);
+
+      setTimeout(() => {
+        map.invalidateSize({ animate: false });
+      }, 150);
+    })();
+
+    return () => {
+      cancelled = true;
+      resizeObserver?.disconnect();
+      if (mapInstanceRef.current) {
+        mapInstanceRef.current.remove();
+        mapInstanceRef.current = null;
+        tileLayerRef.current = null;
+        markersLayerRef.current = null;
+      }
+    };
+  }, [isMounted, loading, panneauxAvecCoordonnees.length]);
+
+  // Changement de mode (Clair / Nuit / Satellite / OSM)
+  useEffect(() => {
+    applyTileLayer(leafletRef.current, mapInstanceRef.current, mapMode);
+  }, [mapMode, applyTileLayer]);
+
+  // Rafraîchir les marqueurs quand les filtres ou panneaux changent
+  useEffect(() => {
+    renderMarkers(leafletRef.current, markersLayerRef.current);
+  }, [renderMarkers]);
+
+  const handleRecenterOnUser = () => {
+    if (userLocation && mapInstanceRef.current) {
+      mapInstanceRef.current.setView([userLocation.lat, userLocation.lng], 16);
+    }
+  };
+
   const containerClassName =
-    'relative w-full h-full min-h-[400px] sm:min-h-[500px] lg:min-h-[600px] xl:min-h-[700px] 2xl:min-h-[800px] overflow-hidden';
+    'relative w-full h-[70dvh] min-h-[420px] sm:h-[75dvh] sm:min-h-[520px] lg:h-[80dvh] lg:min-h-[620px] xl:h-[82dvh] min-[2000px]:min-h-[950px] overflow-hidden rounded-xl';
 
   if (!isMounted || loading) {
     return (
-      <div className={`${containerClassName} flex items-center justify-center bg-gradient-to-br from-blue-900 to-blue-950`}>
+      <div
+        className={`${containerClassName} flex items-center justify-center bg-gradient-to-br from-blue-900 to-blue-950`}
+      >
         <div className="text-center px-4">
-          <div className="w-14 h-14 sm:w-16 sm:h-16 lg:w-20 lg:h-20 border-4 border-amber-500 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
-          <p className="text-white/80 text-sm sm:text-base lg:text-lg font-bold uppercase tracking-wider">
+          <div className="w-12 h-12 sm:w-16 sm:h-16 2xl:w-20 2xl:h-20 border-4 border-amber-500 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
+          <p className="text-white/80 text-xs sm:text-base 2xl:text-xl font-bold uppercase tracking-wider">
             {loading ? 'Chargement des panneaux...' : 'Chargement de la carte...'}
           </p>
         </div>
@@ -352,31 +421,26 @@ export default function MapComponent({
     );
   }
 
-  const panneauxAvecCoordonnees = panneauxFiltres.filter((p) => {
-    const lat = p.latitude || 0;
-    const lng = p.longitude || 0;
-    return lat && lng;
-  });
-
   if (panneauxAvecCoordonnees.length === 0) {
     return (
       <div className={containerClassName}>
         <div className="h-full w-full flex items-center justify-center bg-gray-100 rounded-xl">
-          <div className="text-center p-4 sm:p-8 max-w-lg">
-            <div className="text-5xl sm:text-6xl mb-4">🗺️</div>
-            <p className="text-gray-500 font-bold text-base sm:text-lg">
+          <div className="text-center p-4 sm:p-8 max-w-lg 2xl:max-w-2xl">
+            <div className="text-4xl sm:text-6xl 2xl:text-7xl mb-4">🗺️</div>
+            <p className="text-gray-500 font-bold text-sm sm:text-lg 2xl:text-2xl">
               {panneaux.length === 0
                 ? 'Aucun panneau trouvé'
                 : 'Aucun panneau ne correspond aux filtres'}
             </p>
-            <p className="text-gray-400 text-xs sm:text-sm mt-1">
+            <p className="text-gray-400 text-xs sm:text-sm 2xl:text-base mt-1">
               {panneaux.length === 0
                 ? 'La base de données ne contient aucun panneau'
                 : `${panneauxFiltres.length} / ${panneaux.length} panneau(x) affiché(s)`}
             </p>
             <button
-              onClick={() => window.location.reload()}
-              className="mt-4 px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-bold hover:bg-blue-700 transition active:scale-95"
+              type="button"
+              onClick={fetchPanneaux}
+              className="mt-4 px-4 py-2 2xl:px-6 2xl:py-3 bg-blue-600 text-white rounded-lg text-xs sm:text-sm 2xl:text-base font-bold hover:bg-blue-700 transition active:scale-95"
             >
               🔄 Recharger
             </button>
@@ -393,105 +457,49 @@ export default function MapComponent({
   }
 
   return (
-    <GoogleMapProvider>
-      <div className={containerClassName}>
-        {/* ============ CARTE GOOGLE ============ */}
-        <GoogleMap
-          mapId={GOOGLE_MAPS_MAP_ID}
-          defaultCenter={center}
-          defaultZoom={DEFAULT_ZOOM}
-          gestureHandling="greedy"
-          disableDefaultUI={false}
-          zoomControl={false}
-          streetViewControl={false}
-          mapTypeControl={false}
-          fullscreenControl={false}
-          style={{ width: '100%', height: '100%' }}
-        >
-          <MapCenterController center={center} trigger={centerTrigger} zoom={zoom} />
-          <MapStyleController mode={mapMode} />
-          <MapMarkers
-            panneaux={panneauxAvecCoordonnees}
-            userLocation={userLocation}
-            onMarkerClick={handleMarkerClick}
-          />
-        </GoogleMap>
+    <div className={containerClassName}>
+      <div ref={mapContainerRef} className="w-full h-full z-0" />
 
-        {/* ============ SÉLECTEUR DE MODE (top-right) ============ */}
-        <MapModeSwitcher mode={mapMode} onChange={setMapMode} />
+      <MapModeSwitcher mode={mapMode} onChange={setMapMode} />
 
-        {/* ============ FILTRES (position propre, z-index géré) ============ */}
-        <div className="absolute top-3 left-3 sm:top-4 sm:left-4 z-[12]">
-          <FilterButton
-            filters={filters}
-            onFiltersChange={setFilters}
-            totalResults={panneauxFiltres.length}
-            totalPanneaux={panneaux.length}
-          />
-        </div>
-
-        {/* ============ BOUTON RECENTRER (bottom-right) ============ */}
-        {userLocation && (
-          <button
-            onClick={handleRecenterOnUser}
-            className="absolute bottom-20 right-3 sm:bottom-24 sm:right-4 z-[12] w-10 h-10 sm:w-11 sm:h-11 lg:w-12 lg:h-12 bg-white hover:bg-blue-50 text-blue-600 rounded-full shadow-lg border border-gray-200 flex items-center justify-center transition active:scale-95"
-            title="Recentrer sur ma position"
-          >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <circle cx="12" cy="12" r="3" />
-              <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
-              <circle cx="12" cy="12" r="8" opacity="0.3" />
-            </svg>
-          </button>
-        )}
-
-        {/* ============ CONTRÔLES MAP (bottom-left via composant existant) ============ */}
-        <MapControls
-          userLocation={userLocation}
-          locationError={locationError}
-          onRefresh={() => {
-            setLoading(true);
-            const fetchPanneaux = async () => {
-              try {
-                const response = await fetch('/api/panneaux', {
-                  credentials: 'include',
-                  headers: { 'Content-Type': 'application/json' },
-                });
-                if (response.ok) {
-                  const data = await response.json();
-                  setPanneaux(data);
-                }
-              } catch (error) {
-                console.error('Erreur rafraîchissement:', error);
-              } finally {
-                setLoading(false);
-              }
-            };
-            fetchPanneaux();
-          }}
+      <div className="absolute top-2.5 left-2.5 sm:top-4 sm:left-4 2xl:top-6 2xl:left-6 z-[500]">
+        <FilterButton
+          filters={filters}
+          onFiltersChange={setFilters}
+          totalResults={panneauxFiltres.length}
+          totalPanneaux={panneaux.length}
         />
-
-        {/* ============ MODAL DÉTAIL ============ */}
-        {isModalOpen && selectedPanneau && (
-          <PanneauDetailModal
-            panneau={selectedPanneau}
-            onClose={handleCloseModal}
-            onReserveClick={onReserveClick}
-            onAddToCart={handleToggleCart}
-            isInCart={isInCart}
-          />
-        )}
       </div>
-    </GoogleMapProvider>
+
+      {userLocation && (
+        <button
+          type="button"
+          onClick={handleRecenterOnUser}
+          className="absolute bottom-5 right-2.5 sm:bottom-8 sm:right-4 2xl:bottom-10 2xl:right-6 z-[500] w-10 h-10 sm:w-11 sm:h-11 2xl:w-14 2xl:h-14 min-[2200px]:w-16 min-[2200px]:h-16 bg-white hover:bg-blue-50 text-blue-600 rounded-full shadow-lg border border-gray-200 flex items-center justify-center text-base sm:text-lg 2xl:text-2xl transition active:scale-95"
+          title="Recentrer sur ma position"
+        >
+          📍
+        </button>
+      )}
+
+      {locationError && (
+        <div className="absolute bottom-3 left-3 2xl:bottom-6 2xl:left-6 z-[500] bg-amber-50 border border-amber-200 text-amber-800 text-xs 2xl:text-sm px-3 py-1.5 2xl:px-4 2xl:py-2 rounded-lg shadow">
+          {locationError}
+        </div>
+      )}
+
+      {isModalOpen && selectedPanneau && (
+        <PanneauDetailModal
+          panneau={selectedPanneau}
+          onClose={() => {
+            setIsModalOpen(false);
+            setSelectedPanneau(null);
+          }}
+          onReserveClick={onReserveClick}
+          onAddToCart={handleToggleCart}
+          isInCart={isInCart}
+        />
+      )}
+    </div>
   );
 }

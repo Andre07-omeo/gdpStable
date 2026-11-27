@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@prisma/client": "^5.7.0",
+    "@types/leaflet": "^1.9.23",
     "@vis.gl/react-google-maps": "^1.10.0",
     "axios": "^1.6.2",
     "bcryptjs": "^2.4.3",
@@ -31,6 +32,7 @@
     "jsonwebtoken": "^9.0.2",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.8",
+    "leaflet": "^1.9.4",
     "lucide-react": "^1.32.0",
     "mysql2": "^3.23.3",
     "next": "^14.0.4",
