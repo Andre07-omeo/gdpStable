@@ -39,24 +39,16 @@ interface ReservationProformat {
   client_telephone: string;
   date_debut_campagne: string;
   date_fin_campagne: string;
-
-  // ✅ Nouveaux champs (format corrigé)
   prix_location?: number;
   prix_impression?: number;
   total_reservation?: number;
-
-  // 🟡 Legacy (compat)
   prix_saisi?: number;
-
   devise: 'CDF' | 'USD' | string;
-
   commercial_nom: string;
   commercial_prenom: string;
   commercial_email: string;
   commercial_nom_complet: string;
   lignes: LigneProformat[];
-
-  // ✅ Champs additionnels
   statut?: string;
   notes?: string;
   date_expiration?: string | null;
@@ -82,6 +74,137 @@ interface ProformatPayload {
   };
 }
 
+interface LignePage {
+  reservationIndex: number;
+  ligne: LigneProformat;
+  devise: string;
+}
+
+interface FacturePage {
+  pageIndex: number;
+  totalPages: number;
+  lignes: LignePage[];
+  isLastPage: boolean;
+  totalQuantite: number;
+}
+
+// Taux
+const TVA_RATE = 0.16;
+const FPC_RATE = 0.05;
+const MAX_PANNEAUX_PAR_PAGE = 15;
+
+// ============================================
+// HELPERS hors composant
+// ============================================
+const getDeviseSymbole = (d: string) => (d === 'USD' ? '$' : 'FC');
+
+const formatNumber = (n: number | string | undefined) => {
+  const v = Number(n) || 0;
+  return v.toLocaleString('en-US', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  });
+};
+
+const formatDate = (dateStr: string | null | undefined) => {
+  if (!dateStr) return '...';
+  try {
+    return new Date(dateStr).toLocaleDateString('fr-FR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+    });
+  } catch {
+    return String(dateStr);
+  }
+};
+
+// Convertir un nombre en lettres
+function numberToWords(num: number, devise: string): string {
+  if (num === 0) return `Zéro ${devise}`;
+  
+  const units = ['', 'un', 'deux', 'trois', 'quatre', 'cinq', 'six', 'sept', 'huit', 'neuf', 'dix', 'onze', 'douze', 'treize', 'quatorze', 'quinze', 'seize', 'dix-sept', 'dix-huit', 'dix-neuf'];
+  const tens = ['', 'dix', 'vingt', 'trente', 'quarante', 'cinquante', 'soixante', 'soixante-dix', 'quatre-vingt', 'quatre-vingt-dix'];
+  
+  function convertGroup(n: number): string {
+    if (n === 0) return '';
+    let result = '';
+    if (n >= 100) {
+      const hundreds = Math.floor(n / 100);
+      result += hundreds === 1 ? 'cent ' : units[hundreds] + ' cent ';
+      n %= 100;
+      if (n === 0) return result.trim();
+    }
+    if (n >= 20) {
+      const ten = Math.floor(n / 10);
+      const unit = n % 10;
+      if (ten === 7 || ten === 9) {
+        result += tens[ten - 1] + '-';
+        result += units[10 + unit];
+      } else {
+        result += tens[ten];
+        if (unit === 1 && ten !== 8) result += '-et-un';
+        else if (unit > 0) result += '-' + units[unit];
+      }
+    } else if (n > 0) {
+      result += units[n];
+    }
+    return result.trim();
+  }
+
+  const intPart = Math.floor(num);
+  const decPart = Math.round((num - intPart) * 100);
+
+  let words = '';
+  if (intPart >= 1000000) {
+    const millions = Math.floor(intPart / 1000000);
+    words += convertGroup(millions) + ' million' + (millions > 1 ? 's' : '') + ' ';
+  }
+  const thousands = Math.floor((intPart % 1000000) / 1000);
+  if (thousands > 0) {
+    words += (thousands === 1 ? 'mille' : convertGroup(thousands) + ' mille') + ' ';
+  }
+  const remainder = intPart % 1000;
+  if (remainder > 0) {
+    words += convertGroup(remainder);
+  }
+  
+  words = words.trim();
+  if (decPart > 0) {
+    words += ` et ${convertGroup(decPart)} centimes`;
+  }
+  
+  return words.charAt(0).toUpperCase() + words.slice(1) + ` ${devise}`;
+}
+
+function buildFacturePages(reservations: ReservationProformat[]): FacturePage[] {
+  const allLignes: LignePage[] = [];
+  reservations.forEach((r, rIdx) => {
+    const devise = (r.devise || 'USD').toUpperCase();
+    (r.lignes || []).forEach((ligne) => {
+      allLignes.push({ reservationIndex: rIdx, ligne, devise });
+    });
+  });
+
+  const totalPages = Math.max(1, Math.ceil(allLignes.length / MAX_PANNEAUX_PAR_PAGE));
+
+  const pages: FacturePage[] = [];
+  for (let p = 0; p < totalPages; p++) {
+    const start = p * MAX_PANNEAUX_PAR_PAGE;
+    const end = start + MAX_PANNEAUX_PAR_PAGE;
+    const lignesPage = allLignes.slice(start, end);
+
+    pages.push({
+      pageIndex: p + 1,
+      totalPages,
+      lignes: lignesPage,
+      isLastPage: p === totalPages - 1,
+      totalQuantite: lignesPage.length,
+    });
+  }
+  return pages;
+}
+
 export default function ProformatPreviewPage() {
   const router = useRouter();
   const { getUserName, getUserEmail, user } = useAuth();
@@ -96,7 +219,6 @@ export default function ProformatPreviewPage() {
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
 
-  // ✅ Totaux séparés (location / impression / général) + par devise
   const [totalLocationUSD, setTotalLocationUSD] = useState(0);
   const [totalImpressionUSD, setTotalImpressionUSD] = useState(0);
   const [totalGeneral, setTotalGeneral] = useState(0);
@@ -104,6 +226,11 @@ export default function ProformatPreviewPage() {
   const [totalUSD, setTotalUSD] = useState(0);
   const [devisesUtilisees, setDevisesUtilisees] = useState<string[]>(['USD']);
   const [deviseProformat, setDeviseProformat] = useState<'CDF' | 'USD' | 'MULTI'>('USD');
+
+  const [montantTVA, setMontantTVA] = useState(0);
+  const [montantFPC, setMontantFPC] = useState(0);
+  const [totalTTC, setTotalTTC] = useState(0);
+  const [totalQuantite, setTotalQuantite] = useState(0);
 
   const [commercialInfo, setCommercialInfo] = useState({
     nom: '',
@@ -114,22 +241,19 @@ export default function ProformatPreviewPage() {
   const [zoom, setZoom] = useState(1);
   const [error, setError] = useState<string | null>(null);
 
-  // ✅ Date de génération figée (évite les variations entre renders/print)
   const [dateGeneration, setDateGeneration] = useState<string>(
     new Date().toLocaleDateString('fr-FR')
   );
 
-  // ✅ Numéro issu de la BD (prévisionnel puis définitif)
   const [numeroFacture, setNumeroFacture] = useState('Chargement...');
   const [numeroBD, setNumeroBD] = useState<string | null>(null);
   const [idFacture, setIdFacture] = useState<number | null>(null);
   const [showValidationModal, setShowValidationModal] = useState(false);
 
+  const [facturePages, setFacturePages] = useState<FacturePage[]>([]);
+
   const hasPrintedRef = useRef(false);
 
-  // ============================================
-  // ZOOM responsive (avec compensation de hauteur)
-  // ============================================
   useEffect(() => {
     const handleResize = () => {
       if (window.innerWidth < 850) {
@@ -143,23 +267,14 @@ export default function ProformatPreviewPage() {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  // ============================================
-  // HELPER : lecture brute
-  // ============================================
   const lireLocalStorage = (key: string): string | null => {
     if (typeof window === 'undefined') return null;
     try { return localStorage.getItem(key); } catch { return null; }
   };
 
-  // ============================================
-  // CHARGEMENT (✅ nouveau format prioritaire, fallback legacy)
-  // ============================================
   useEffect(() => {
-    // ---- 1) Priorité : nouveau payload complet ----
     const rawData = lireLocalStorage('proformat_data');
     const legacyData = lireLocalStorage('proformat_selected_reservations');
-
-    // Fallback sur client/devise legacy
     const clientLegacy = lireLocalStorage('proformat_client_nom');
     const deviseLegacy = lireLocalStorage('proformat_devise');
 
@@ -178,12 +293,10 @@ export default function ProformatPreviewPage() {
       }
     }
 
-    // Fallback legacy (si nouveau format absent ou vide)
     if (parsedReservations.length === 0 && legacyData) {
       try {
         const legacy = JSON.parse(legacyData);
         if (Array.isArray(legacy)) {
-          // ✅ Migration à la volée : ancien format → nouveau
           parsedReservations = legacy.map((r: any) => ({
             ...r,
             prix_location:
@@ -243,11 +356,11 @@ export default function ProformatPreviewPage() {
       nomComplet: finalNomComplet,
     });
 
-    // ---- 2) Calcul des totaux (location / impression / général) ----
     let locUSD = 0;
     let impUSD = 0;
     let sumCDF = 0;
     let sumUSD = 0;
+    let qty = 0;
     const devisesSet = new Set<string>();
 
     for (const r of parsedReservations) {
@@ -263,12 +376,12 @@ export default function ProformatPreviewPage() {
         impUSD += imp;
         sumUSD += totalR;
       } else {
-        // CDF legacy : on stocke tel quel
         sumCDF += totalR;
       }
+
+      qty += Array.isArray(r.lignes) ? r.lignes.length : 0;
     }
 
-    // ✅ Si le payload fournit des totaux explicites, on les utilise en priorité
     if (payloadMeta?.totaux) {
       const t = payloadMeta.totaux;
       if (typeof t.total_location_usd === 'number') locUSD = t.total_location_usd;
@@ -277,11 +390,18 @@ export default function ProformatPreviewPage() {
       if (typeof t.total_cdf === 'number') sumCDF = t.total_cdf;
     }
 
+    const pht = sumUSD + sumCDF;
+
     setTotalLocationUSD(locUSD);
     setTotalImpressionUSD(impUSD);
     setTotalCDF(sumCDF);
     setTotalUSD(sumUSD);
-    setTotalGeneral(sumUSD + sumCDF);
+    setTotalGeneral(pht);
+    setTotalQuantite(qty);
+
+    setMontantTVA(pht * TVA_RATE);
+    setMontantFPC(pht * FPC_RATE);
+    setTotalTTC(pht * (1 + TVA_RATE + FPC_RATE));
 
     const devisesArr = Array.from(devisesSet).sort();
     if (devisesArr.length === 0) devisesArr.push('USD');
@@ -297,7 +417,6 @@ export default function ProformatPreviewPage() {
       setDeviseProformat('USD');
     }
 
-    // ---- 3) Numéro : définitif existant > API > placeholder ----
     const lastNumero = lireLocalStorage('last_facture_numero');
     const lastId = lireLocalStorage('last_facture_id');
 
@@ -325,9 +444,14 @@ export default function ProformatPreviewPage() {
     setLoading(false);
   }, [getUserName, getUserEmail]);
 
-  // ============================================
-  // VALIDATION
-  // ============================================
+  useEffect(() => {
+    if (reservations.length === 0) {
+      setFacturePages([]);
+      return;
+    }
+    setFacturePages(buildFacturePages(reservations));
+  }, [reservations]);
+
   const validateProformat = (): { isValid: boolean; errors: string[] } => {
     const errors: string[] = [];
 
@@ -406,9 +530,6 @@ export default function ProformatPreviewPage() {
     return { isValid: errors.length === 0, errors };
   };
 
-  // ============================================
-  // DOUBLON
-  // ============================================
   const checkDuplicate = async (): Promise<{
     isDuplicate: boolean;
     message?: string;
@@ -428,9 +549,6 @@ export default function ProformatPreviewPage() {
     }
   };
 
-  // ============================================
-  // IMPRESSION ROBUSTE (évite double appel)
-  // ============================================
   const triggerPrint = (delay = 300) => {
     if (hasPrintedRef.current) return;
     hasPrintedRef.current = true;
@@ -444,15 +562,11 @@ export default function ProformatPreviewPage() {
           "⚠️ Impossible de lancer l'impression. Vérifiez les paramètres de votre navigateur."
         );
       } finally {
-        // Permet une nouvelle impression manuelle après la précédente
         setTimeout(() => { hasPrintedRef.current = false; }, 2000);
       }
     }, delay);
   };
 
-  // ============================================
-  // ENREGISTRER + IMPRIMER
-  // ============================================
   const handleSaveAndPrint = async () => {
     if (saved) {
       triggerPrint(200);
@@ -488,21 +602,24 @@ export default function ProformatPreviewPage() {
       const commercialNom = commercialInfo.nomComplet || getUserName();
       const commercialEmail = commercialInfo.email || getUserEmail();
 
-      // ✅ Construction du payload API avec les BONS champs
       const factureData = {
         client_nom: clientNom,
         client_id: clientId,
         commercial_nom: commercialNom,
         commercial_email: commercialEmail,
         commercial_id: user?.id || null,
-        devise:
-          deviseProformat === 'MULTI' ? 'USD' : deviseProformat, // devise principale
+        devise: deviseProformat === 'MULTI' ? 'USD' : deviseProformat,
         devises_utilisees: devisesUtilisees.join(','),
-        total: totalGeneral,
+        total: totalTTC,
         total_cdf: totalCDF,
         total_usd: totalUSD,
         total_location_usd: totalLocationUSD,
         total_impression_usd: totalImpressionUSD,
+        total_ht: totalGeneral,
+        tva: montantTVA,
+        fpc: montantFPC,
+        total_ttc: totalTTC,
+        nb_pages: facturePages.length,
         reservations: reservations.map((r) => {
           const loc = Number(r.prix_location ?? r.prix_saisi ?? 0) || 0;
           const imp = Number(r.prix_impression ?? 0) || 0;
@@ -515,7 +632,6 @@ export default function ProformatPreviewPage() {
             prix_location: loc,
             prix_impression: imp,
             total_reservation: totalR,
-            // Compat API historique
             prix_saisi: totalR,
             devise: r.devise || 'USD',
             panneau_nom: r.lignes[0]?.panneau?.nom || '',
@@ -591,29 +707,6 @@ export default function ProformatPreviewPage() {
     router.back();
   };
 
-  const formatDate = (dateStr: string | null | undefined) => {
-    if (!dateStr) return '...';
-    try {
-      return new Date(dateStr).toLocaleDateString('fr-FR', {
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric',
-      });
-    } catch {
-      return String(dateStr);
-    }
-  };
-
-  const getDeviseSymbole = (d: string) => (d === 'USD' ? '$' : 'FC');
-
-  const formatNumber = (n: number | string | undefined) => {
-    const v = Number(n) || 0;
-    return v.toLocaleString('en-US', {
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 2,
-    });
-  };
-
   // ============================================
   // RENDUS D'ÉTAT
   // ============================================
@@ -668,6 +761,9 @@ export default function ProformatPreviewPage() {
   const afficherLesDeux = afficherTotalCDF && afficherTotalUSD;
   const afficherBlocLocation = totalLocationUSD > 0;
   const afficherBlocImpression = totalImpressionUSD > 0;
+  const deviseSymbole = getDeviseSymbole(deviseProformat === 'MULTI' ? 'USD' : deviseProformat);
+
+  const montantEnLettres = numberToWords(totalTTC, deviseProformat === 'CDF' ? 'Francs Congolais' : 'Dollars Américains');
 
   return (
     <div className="page-container">
@@ -772,181 +868,161 @@ export default function ProformatPreviewPage() {
         </div>
       )}
 
-      {/* ✅ Feuille A4 */}
-      <div
-        className="zoom-wrapper"
-        style={{
-          transform: `scale(${zoom})`,
-          transformOrigin: 'top center',
-          // ✅ Compense le décalage visuel dû au scale
-          marginBottom: `${(zoom - 1) * 1123}px`,
-        }}
-      >
-        <div className="sheet">
-          {/* DATE */}
-          <div
-            style={{
-              position: 'absolute',
-              top: '66mm',
-              left: '155mm',
-              fontSize: '17px',
-              fontFamily: "'Courier New', Courier, monospace",
-            }}
-          >
-            {dateGeneration}
-          </div>
+      {/* Rendu des pages A4 */}
+      <div className="pages-wrapper">
+        {facturePages.map((page) => {
+          const nbLignes = page.lignes.length;
+          const fontTable =
+            nbLignes <= 6 ? 13 : nbLignes <= 10 ? 12 : nbLignes <= 13 ? 11 : 10;
+          const rowMinH = nbLignes <= 6 ? 15 : nbLignes <= 10 ? 13 : 11;
 
-          {/* NUMÉRO PROFORMAT — prévisionnel ou définitif */}
-          <div
-            style={{
-              position: 'absolute',
-              top: '76mm',
-              left: '50mm',
-              fontSize: '18px',
-              fontWeight: 'bold',
-              color: saved ? '#003366' : '#000',
-              fontFamily: "'Courier New', Courier, monospace",
-            }}
-          >
-            {numeroFacture}
-          </div>
-
-          {/* INFOS CLIENT */}
-          <div
-            style={{
-              position: 'absolute',
-              top: '75mm',
-              left: '135mm',
-              width: '60mm',
-              lineHeight: '1.5',
-              fontFamily: "'Courier New', Courier, monospace",
-            }}
-          >
+          return (
             <div
+              key={page.pageIndex}
+              className="zoom-wrapper"
               style={{
-                fontWeight: 'bold',
-                fontSize: '14px',
-                textTransform: 'uppercase',
+                transform: `scale(${zoom})`,
+                transformOrigin: 'top center',
+                marginBottom: `${(zoom - 1) * 1123}px`,
               }}
             >
-              {clientNom}
-            </div>
-            <div
-              style={{
-                marginTop: '3mm',
-                fontSize: '10px',
-                textTransform: 'uppercase',
-              }}
-            >
-              Établi par : {commercialInfo.nomComplet}
-            </div>
-            <div style={{ fontSize: '10px', color: '#333' }}>
-              {commercialInfo.email}
-            </div>
-          </div>
+              <div className="sheet">
+                {/* DATE (bien placée au-dessus de la ligne pointillée) */}
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: '60mm',       // Ajusté pour ne pas chevaucher
+                    left: '156mm',
+                    fontSize: '16px',
+                    fontWeight: 900,
+                    fontFamily: "'Courier New', Courier, monospace",
+                  }}
+                >
+                  {dateGeneration}
+                </div>
 
-          {/* EN-TÊTE TABLEAU (colonnes Location / Impression / Total) */}
-          <div
-            style={{
-              position: 'absolute',
-              top: '104mm',
-              left: '10mm',
-              width: '180mm',
-              fontFamily: "'Courier New', Courier, monospace",
-              fontSize: '10px',
-              fontWeight: 'bold',
-              borderBottom: '1px solid #333',
-              paddingBottom: '1mm',
-              display: 'flex',
-            }}
-          >
-            <div style={{ width: '22mm', textAlign: 'center' }}>Qté</div>
-            <div style={{ width: '105mm', paddingLeft: '3mm' }}>Désignation</div>
-            <div style={{ width: '25mm', textAlign: 'right', paddingRight: '3mm' }}>
-              Location
-            </div>
-            <div style={{ width: '28mm', textAlign: 'right', paddingRight: '3mm' }}>
-              Impression
-            </div>
-            <div style={{ width: '26mm', textAlign: 'right' }}>Total</div>
-          </div>
+                {/* NUMÉRO PROFORMAT */}
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: '72mm',
+                    left: '52mm',      // Décalé pour être à droite du "PROFORMAT N°"
+                    fontSize: '18px',
+                    fontWeight: 900,
+                    color: saved ? '#003366' : '#000',
+                    fontFamily: "'Courier New', Courier, monospace",
+                  }}
+                >
+                  {numeroFacture}
+                  {page.totalPages > 1 ? `-${page.pageIndex}` : ''}
+                </div>
 
-          {/* TABLEAU — ✅ Plus de ligne d'en-tête CMD-XXXX, police 12px */}
-          <div
-            style={{
-              position: 'absolute',
-              top: '110mm',
-              left: '10mm',
-              width: '180mm',
-              fontFamily: "'Courier New', Courier, monospace",
-              maxHeight: '130mm',
-              overflow: 'hidden',
-            }}
-          >
-            {reservations.map((reservation, idx) => {
-              const deviseR = reservation.devise || 'USD';
-              const sym = getDeviseSymbole(deviseR);
+                {/* INFOS CLIENT (dans la case en haut à droite) */}
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: '74mm',
+                    left: '147mm',     // À l'intérieur de la case
+                    width: '55mm',
+                    lineHeight: '1.4',
+                    fontFamily: "'Courier New', Courier, monospace",
+                  }}
+                >
+                  <div
+                    style={{
+                      fontWeight: 900,
+                      fontSize: '13px', // Réduit pour tenir dans la case
+                      textTransform: 'uppercase',
+                    }}
+                  >
+                    {clientNom}
+                  </div>
+                  <div
+                    style={{
+                      marginTop: '2mm',
+                      fontSize: '11px',
+                      fontWeight: 900,
+                      textTransform: 'uppercase',
+                    }}
+                  >
+                    Établi par : {commercialInfo.nomComplet}
+                  </div>
+                  <div style={{ fontSize: '10px', fontWeight: 900, color: '#111' }}>
+                    {commercialInfo.email}
+                  </div>
+                </div>
 
-              return (
-                <div key={idx} style={{ marginBottom: '2mm' }}>
-                  {/* ✅ On affiche directement les lignes, sans en-tête de commande */}
-                  {reservation.lignes.map((ligne, lIdx) => {
-                    const locL = Number(ligne.prix_location_ligne ?? 0) || 0;
+                {/* TABLEAU */}
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: '110mm',      // Démarrage sous les en-têtes pré-imprimés
+                    left: '10mm',
+                    width: '190mm',    // Largeur totale pour bien couvrir les colonnes
+                    fontFamily: "'Courier New', Courier, monospace",
+                    height: '105mm',
+                    overflow: 'hidden',
+                  }}
+                >
+                  {page.lignes.map((lp, idx) => {
+                    const { ligne, devise } = lp;
+                    const sym = getDeviseSymbole(devise);
+                    const prixUnit = Number(ligne.prix_location_ligne ?? 0) || 0;
                     const impL = Number(ligne.prix_impression_ligne ?? 0) || 0;
-                    const totL = Number(ligne.total_ligne ?? locL + impL) || 0;
+                    const prixTotal = Number(ligne.total_ligne ?? (prixUnit + impL)) || 0;
 
                     return (
                       <div
-                        key={lIdx}
+                        key={idx}
                         style={{
                           display: 'flex',
-                          minHeight: '12mm',
-                          alignItems: 'flex-start',
-                          fontSize: '12px',
+                          minHeight: `${rowMinH}mm`,
+                          alignItems: 'center',
+                          fontSize: `${fontTable}px`,
+                          fontWeight: 900,
                           paddingLeft: '2mm',
-                          borderBottom: '1px solid #f0f0f0',
+                          borderBottom: '1px solid #ddd',
                         }}
                       >
-                        {/* Qté */}
+                        {/* Qté (aligné au centre de la colonne) */}
                         <div
                           style={{
-                            width: '22mm',
+                            width: '28mm',
                             textAlign: 'center',
-                            paddingTop: '2mm',
-                            fontSize: '12px',
+                            fontSize: `${fontTable}px`,
+                            fontWeight: 900,
                           }}
                         >
                           1
                         </div>
 
-                        {/* Désignation */}
+                        {/* Désignation (décalée pour s'aligner) */}
                         <div
                           style={{
-                            width: '105mm',
-                            paddingLeft: '3mm',
-                            paddingTop: '2mm',
-                            lineHeight: '1.35',
-                            fontSize: '12px',
+                            width: '102mm',
+                            paddingLeft: '6mm', // Ajusté pour être dans la colonne
+                            lineHeight: '1.3',
+                            fontSize: `${fontTable}px`,
+                            fontWeight: 900,
+                            marginTop: '1mm',
                           }}
                         >
                           <div
                             style={{
-                              fontWeight: 'bold',
                               textTransform: 'uppercase',
-                              fontSize: '12px',
+                              fontSize: `${fontTable}px`,
+                              fontWeight: 900,
                             }}
                           >
                             {ligne.panneau?.nom || 'Panneau'} - Face{' '}
                             {ligne.orientation || 'N/A'}
                           </div>
-                          <div style={{ fontSize: '12px', color: '#111' }}>
-                            {ligne.panneau?.adresse || ''}
-                          </div>
                           <div
                             style={{
-                              fontSize: '12px',
+                              fontSize: `${Math.max(8, fontTable - 1)}px`,
                               fontStyle: 'italic',
-                              color: '#666',
+                              fontWeight: 900,
+                              color: '#333',
                             }}
                           >
                             type Media: {ligne.type_face || ''} |{' '}
@@ -955,97 +1031,143 @@ export default function ProformatPreviewPage() {
                           </div>
                         </div>
 
-                        {/* Prix Location */}
+                        {/* Prix Unitaire (aligné à droite de sa colonne) */}
                         <div
                           style={{
-                            width: '25mm',
+                            width: '30mm',
                             textAlign: 'right',
-                            paddingRight: '3mm',
-                            paddingTop: '2mm',
-                            fontSize: '12px',
+                            paddingRight: '4mm',
+                            fontSize: `${fontTable}px`,
+                            fontWeight: 900,
                           }}
                         >
-                          {formatNumber(locL)} {sym}
+                          {formatNumber(prixUnit)} {sym}
                         </div>
 
-                        {/* Prix Impression */}
+                        {/* Prix Total (aligné à droite de sa colonne) */}
                         <div
                           style={{
-                            width: '28mm',
+                            width: '30mm',
                             textAlign: 'right',
-                            paddingRight: '3mm',
-                            paddingTop: '2mm',
-                            fontSize: '12px',
+                            paddingRight: '4mm',
+                            fontSize: `${fontTable}px`,
+                            fontWeight: 900,
                           }}
                         >
-                          {formatNumber(impL)} {sym}
-                        </div>
-
-                        {/* Total ligne */}
-                        <div
-                          style={{
-                            width: '26mm',
-                            textAlign: 'right',
-                            paddingTop: '2mm',
-                            fontWeight: 'bold',
-                            fontSize: '12px',
-                          }}
-                        >
-                          {formatNumber(totL)} {sym}
+                          {formatNumber(prixTotal)} {sym}
                         </div>
                       </div>
                     );
                   })}
-                </div>
-              );
-            })}
-          </div>
 
-          {/* TOTAUX */}
-          <div
-            style={{
-              position: 'absolute',
-              top: afficherLesDeux ? '235mm' : '245mm',
-              left: '110mm',
-              width: '80mm',
-              textAlign: 'right',
-              fontWeight: 'bold',
-              fontSize: afficherLesDeux ? '12px' : '14px',
-              fontFamily: "'Courier New', Courier, monospace",
-              color: saved ? '#003366' : '#000',
-              lineHeight: '1.6',
-            }}
-          >
-            {afficherBlocLocation && (
-              <div>
-                Total Location USD : {formatNumber(totalLocationUSD)} $
+                  {/* Ligne finale quantité */}
+                  <div
+                    style={{
+                      display: 'flex',
+                      borderTop: '2px solid #333',
+                      marginTop: '2mm',
+                      paddingTop: '2mm',
+                      fontSize: '13px',
+                      fontWeight: 900,
+                      paddingLeft: '2mm',
+                    }}
+                  >
+                    <div style={{ width: '28mm', textAlign: 'center' }}>
+                      {page.totalQuantite}
+                    </div>
+                    <div style={{ width: '102mm' }}></div>
+                    <div style={{ width: '30mm' }}></div>
+                    <div style={{ width: '30mm' }}></div>
+                  </div>
+                </div>
+
+                {/* ✅ TOTAUX */}
+                {page.isLastPage && (
+                  <>
+                    {/* Bloc Totaux : bien calé dans la zone pré-imprimée */}
+                    <div
+                      style={{
+                        position: 'absolute',
+                        top: '215mm',      // Remonté pour éviter le débordement
+                        left: '110mm',     // Décalé à droite
+                        width: '75mm',     // Largeur limitée
+                        display: 'flex',
+                        flexDirection: 'column',
+                        fontFamily: "'Courier New', Courier, monospace",
+                        fontSize: '12px',
+                        fontWeight: 900,
+                        color: saved ? '#003366' : '#000',
+                        lineHeight: '1.4',
+                      }}
+                    >
+                      {afficherBlocLocation && (
+                        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                          <span>Total Location USD :</span>
+                          <span>{formatNumber(totalLocationUSD)} $</span>
+                        </div>
+                      )}
+                      {afficherBlocImpression && (
+                        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                          <span>Total Impression USD :</span>
+                          <span>{formatNumber(totalImpressionUSD)} $</span>
+                        </div>
+                      )}
+                      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                        <span>TOTAL PHT :</span>
+                        <span>{formatNumber(totalGeneral)} {deviseSymbole}</span>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                        <span>TVA (16%) :</span>
+                        <span>{formatNumber(montantTVA)} {deviseSymbole}</span>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                        <span>FPC (5%) :</span>
+                        <span>{formatNumber(montantFPC)} {deviseSymbole}</span>
+                      </div>
+                    </div>
+
+                    {/* Somme finale TTC (dans la case TOTAL du papier) */}
+                    <div
+                      style={{
+                        position: 'absolute',
+                        top: '242mm',
+                        left: '167mm',     // Centré dans la case
+                        width: '35mm',
+                        fontFamily: "'Courier New', Courier, monospace",
+                        fontWeight: 900,
+                        fontSize: '15px',
+                        color: saved ? '#003366' : '#000',
+                        textAlign: 'right',
+                      }}
+                    >
+                      {formatNumber(totalTTC)} {deviseSymbole}
+                    </div>
+
+                    {/* Montant en lettres (au-dessus de la ligne pointillée) */}
+                    <div
+                      style={{
+                        position: 'absolute',
+                        top: '252mm',       // Juste au-dessus de la ligne
+                        left: '85mm',       // Début après le texte pré-imprimé
+                        width: '115mm',
+                        fontFamily: "'Courier New', Courier, monospace",
+                        fontSize: '13px',
+                        fontWeight: 900,
+                        color: '#000',
+                        fontStyle: 'italic',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {montantEnLettres}
+                    </div>
+                  </>
+                )}
               </div>
-            )}
-            {afficherBlocImpression && (
-              <div>
-                Total Impression USD : {formatNumber(totalImpressionUSD)} $
-              </div>
-            )}
-            {afficherTotalCDF && (
-              <div>Total CDF : {formatNumber(totalCDF)} FC</div>
-            )}
-            
-            {!afficherTotalCDF && !afficherTotalUSD && (
-              <div>0 {getDeviseSymbole(deviseProformat)}</div>
-            )}
-            <div
-              style={{
-                marginTop: '2mm',
-                paddingTop: '2mm',
-                borderTop: '1px solid #333',
-                fontSize: '15px',
-              }}
-            >
-              TOTAL GÉNÉRAL : {formatNumber(totalGeneral)}{' '}
-              {getDeviseSymbole(deviseProformat === 'MULTI' ? 'USD' : deviseProformat)}
             </div>
-          </div>
-        </div>
+          );
+        })}
       </div>
 
       {/* STYLES */}
@@ -1058,9 +1180,18 @@ export default function ProformatPreviewPage() {
           align-items: center;
           padding-bottom: 50px;
         }
+        .pages-wrapper {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 20px;
+          width: 100%;
+        }
         .zoom-wrapper {
-          margin-top: 80px;
           transition: transform 0.2s ease-out;
+        }
+        .pages-wrapper > .zoom-wrapper:first-child {
+          margin-top: 80px;
         }
         .sheet {
           background-color: white;
@@ -1274,15 +1405,25 @@ export default function ProformatPreviewPage() {
             padding: 0;
             display: block;
           }
+          .pages-wrapper {
+            gap: 0;
+          }
           .zoom-wrapper {
             transform: none !important;
             margin: 0 !important;
           }
+          .pages-wrapper > .zoom-wrapper:first-child {
+            margin-top: 0 !important;
+          }
           .sheet {
             box-shadow: none;
             margin: 0;
-            width: 100%;
-            height: 100vh;
+            width: 210mm;
+            height: 297mm;
+            page-break-after: always;
+          }
+          .sheet:last-child {
+            page-break-after: auto;
           }
           .no-print {
             display: none !important;
