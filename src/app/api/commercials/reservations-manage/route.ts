@@ -45,8 +45,8 @@ function getUserFromToken(request: NextRequest): {
     ) as any;
 
     return {
-      userId: decoded.userId || decoded.id_user || decoded.id,
-      profil: normalizeRole(decoded.profil) || '',
+      userId: Number(decoded.userId ?? decoded.id_user ?? decoded.id),
+      profil: normalizeRole(decoded.profil || decoded.role) || '',
       id_profil: decoded.id_profil,
     };
   } catch {
@@ -71,6 +71,7 @@ function toDateOnly(value: unknown): string | null {
 // GET : LISTER LES RÉSERVATIONS
 // ============================================
  async function gdpAuditInternal_GET(request: NextRequest) {
+  let connection: mysql.PoolConnection | null = null;
   try {
     const currentUser = getUserFromToken(request);
 
@@ -83,11 +84,20 @@ function toDateOnly(value: unknown): string | null {
 
     console.log('👤 Utilisateur connecté:', currentUser);
 
+    const allowedRoles = ['COMMERCIAL', 'CHEF_COMMERCIAL', 'ADMIN_SYSTEM', 'ADMIN', 'DG', 'PDG', 'SUPER_ADMIN'];
+    const [actorRows] = await pool.query(
+      'SELECT p.code FROM user u JOIN profil p ON p.id_profil = u.id_profil WHERE u.id_user = ? AND u.actif = 1',
+      [currentUser.userId]
+    );
+    if (!allowedRoles.includes(currentUser.profil) || normalizeRole((actorRows as any[])[0]?.code) !== currentUser.profil) {
+      return NextResponse.json({ success: false, error: 'Acces refuse' }, { status: 403 });
+    }
+
     const searchParams = request.nextUrl.searchParams;
     const statutFilter = searchParams.get('statut');
     const searchTerm = searchParams.get('search');
 
-    const connection = await pool.getConnection();
+    connection = await pool.getConnection();
 
     // ✅ Construction de la requête de base
     let query = `
@@ -103,6 +113,7 @@ function toDateOnly(value: unknown): string | null {
         r.est_verrouille,
         r.date_verrouillage,
         r.photoCampagneUrl,
+        r.videoCampagneUrl,
         c.id_client,
         c.raison_sociale AS client_nom,
         c.email_facturation AS client_email,
@@ -155,11 +166,10 @@ function toDateOnly(value: unknown): string | null {
         r.id_commercial = ? 
         OR r.id_commercial IN (
           SELECT id_user FROM user 
-          WHERE id_manager = ? 
-          AND id_profil IN (SELECT id_profil FROM profil WHERE code = 'COMMERCIAL')
+          WHERE id_profil IN (SELECT id_profil FROM profil WHERE code = 'COMMERCIAL')
         )
       )`;
-      params.push(currentUser.userId, currentUser.userId);
+      params.push(currentUser.userId);
     }
     // Sinon (SUPER_ADMIN, ADMIN, DG, PDG) → toutes
 
@@ -184,7 +194,6 @@ function toDateOnly(value: unknown): string | null {
     query += ` ORDER BY r.date_creation DESC`;
 
     const [rows] = await connection.query(query, params);
-    connection.release();
 
     const reservations = Array.isArray(rows) ? rows : [];
 
@@ -201,6 +210,8 @@ function toDateOnly(value: unknown): string | null {
       { success: false, error: error.message || 'Erreur serveur' },
       { status: 500 }
     );
+  } finally {
+    if (connection) connection.release();
   }
 }
 
@@ -224,6 +235,14 @@ function toDateOnly(value: unknown): string | null {
       );
     }
 
+    const [actorRows] = await connection.query(
+      'SELECT p.code FROM user u JOIN profil p ON p.id_profil = u.id_profil WHERE u.id_user = ? AND u.actif = 1',
+      [currentUser.userId]
+    );
+    if (!['COMMERCIAL','CHEF_COMMERCIAL','ADMIN','ADMIN_SYSTEM','DG','PDG','SUPER_ADMIN'].includes(currentUser.profil) || normalizeRole((actorRows as any[])[0]?.code) !== currentUser.profil) {
+      await connection.rollback(); connection.release();
+      return NextResponse.json({ success: false, error: 'Acces refuse' }, { status: 403 });
+    }
     const body = await request.json();
     const { id_reservation, action, motif_annulation, nouvelle_date_debut, nouvelle_date_fin } = body;
 
@@ -258,7 +277,7 @@ function toDateOnly(value: unknown): string | null {
     const reservation = (reservationCheck as any[])[0];
 
     // ✅ Vérifier les permissions
-    const elevatedRoles = ['SUPER_ADMIN', 'ADMIN_SYSTEM', 'DG', 'PDG'];
+    const elevatedRoles = ['SUPER_ADMIN', 'ADMIN_SYSTEM', 'ADMIN', 'DG', 'PDG'];
     const canManageAll = elevatedRoles.includes(currentUser.profil);
     const isOwner = Number(reservation.id_commercial) === Number(currentUser.userId);
     let isInManagedTeam = false;
@@ -267,8 +286,8 @@ function toDateOnly(value: unknown): string | null {
         `SELECT u.id_user
          FROM user u
          INNER JOIN profil p ON p.id_profil = u.id_profil
-         WHERE u.id_manager = ? AND p.code = 'COMMERCIAL' AND u.actif = 1`,
-        [currentUser.userId]
+         WHERE p.code = 'COMMERCIAL'`,
+        []
       );
       isInManagedTeam = (teamRows as any[]).some(
         (row) => Number(row.id_user) === Number(reservation.id_commercial)
@@ -284,12 +303,18 @@ function toDateOnly(value: unknown): string | null {
       );
     }
 
-    const canApprove =
-      canManageAll ||
-      (currentUser.profil === 'CHEF_COMMERCIAL' && (isOwner || isInManagedTeam));
-    const canEditThisReservation = canManageAll || isOwner || isInManagedTeam;
-    const allowedForAction =
-      action === 'valider' ? canApprove : canEditThisReservation;
+    let belongsToAssignedTeam = false;
+    if (currentUser.profil === 'CHEF_COMMERCIAL' && !isOwner && action !== 'modifier_dates') {
+      const [assigned] = await connection.query(
+        `SELECT u.id_user FROM user u JOIN profil p ON p.id_profil = u.id_profil
+         WHERE u.id_user = ? AND u.id_manager = ? AND u.actif = 1 AND p.code = 'COMMERCIAL'`,
+        [reservation.id_commercial, currentUser.userId]
+      );
+      belongsToAssignedTeam = (assigned as any[]).length > 0;
+    }
+    const canApprove = canManageAll || (currentUser.profil === 'CHEF_COMMERCIAL' && (isOwner || belongsToAssignedTeam));
+    const allowedForAction = action === 'valider' ? canApprove :
+      canManageAll || isOwner || (action === 'modifier_dates' ? isInManagedTeam : belongsToAssignedTeam);
 
     if (!allowedForAction) {
       await connection.rollback();
@@ -481,7 +506,7 @@ function toDateOnly(value: unknown): string | null {
     }
 
     const [rows] = await connection.query(
-      `SELECT id_reservation, id_commercial, photoCampagneUrl
+      `SELECT id_reservation, id_commercial, photoCampagneUrl, videoCampagneUrl
         FROM reservation
         WHERE id_reservation = ?
         FOR UPDATE`,
@@ -534,7 +559,8 @@ function toDateOnly(value: unknown): string | null {
     }
 
     if (
-      String(reservation.photoCampagneUrl || '').trim()
+      String(reservation.photoCampagneUrl || '').trim() ||
+      String(reservation.videoCampagneUrl || '').trim()
     ) {
       return reject(
         'Suppression impossible : cette reservation possede une photo ou une video.',

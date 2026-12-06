@@ -43,8 +43,8 @@ function getUserFromToken(request: NextRequest): {
     ) as any;
 
     return {
-      userId: decoded.userId || decoded.id_user || decoded.id,
-      profil: normalizeRole(decoded.profil) || '',
+      userId: Number(decoded.userId ?? decoded.id_user ?? decoded.id),
+      profil: normalizeRole(decoded.profil || decoded.role) || '',
     };
   } catch {
     return null;
@@ -205,8 +205,8 @@ function toDateOnly(value: unknown): string | null {
         `SELECT u.id_user
          FROM user u
          INNER JOIN profil p ON p.id_profil = u.id_profil
-         WHERE u.id_manager = ? AND p.code = 'COMMERCIAL' AND u.actif = 1`,
-        [currentUser.userId]
+         WHERE p.code = 'COMMERCIAL'`,
+        []
       );
       const teamIds = (teamRows as any[]).map((row) => Number(row.id_user));
       if (
@@ -543,13 +543,9 @@ async function gdpAllowedAgents(
 
     if (currentUser.profil === 'CHEF_COMMERCIAL') {
 
-      sql += ' AND (u.id_user = ? OR (u.id_manager = ? AND p.code = ?))';
+      sql += ' AND (u.id_user = ? OR p.code = ?)';
 
-      values.push(
-        currentUser.userId,
-        currentUser.userId,
-        'COMMERCIAL'
-      );
+      values.push(currentUser.userId, 'COMMERCIAL');
 
     } else {
 
@@ -623,11 +619,15 @@ async function gdpReservationAgentsGET(
       'SUPER_ADMIN', 'ADMIN_SYSTEM', 'ADMIN', 'DG', 'PDG'
     ].includes(currentUser.profil);
 
+    const [ownerRows] = await connection.query(
+      'SELECT p.code FROM user u JOIN profil p ON p.id_profil = u.id_profil WHERE u.id_user = ?',
+      [reservation.id_commercial]
+    );
+    const ownerRole = normalizeRole((ownerRows as any[])[0]?.code);
+    const ownReservation = Number(reservation.id_commercial) === Number(currentUser.userId);
     if (
-      !privileged &&
-      !agents.some(agent =>
-        Number(agent.id_user) === Number(reservation.id_commercial)
-      )
+      !privileged && !ownReservation &&
+      !(currentUser.profil === 'CHEF_COMMERCIAL' && ownerRole === 'COMMERCIAL')
     ) {
       return NextResponse.json(
         { success: false, error: 'Reservation hors de votre perimetre' },

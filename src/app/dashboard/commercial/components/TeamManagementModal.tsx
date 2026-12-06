@@ -210,9 +210,7 @@ export function TeamManagementModal({
 
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
-  const [filterRole, setFilterRole] = useState<
-    'TOUS' | 'COMMERCIAL' | 'CHEF_COMMERCIAL'
-  >('TOUS');
+  const [filterRole, setFilterRole] = useState<string>('TOUS');
   const [isFormOpen, setIsFormOpen] = useState(false);
 
   const canManageTeam =
@@ -227,7 +225,7 @@ export function TeamManagementModal({
     setLoading(true);
     try {
       const response = await fetch('/api/commercials/team', {
-        credentials: 'include',
+        credentials: 'include', cache: 'no-store',
       });
       const data = await response.json();
 
@@ -277,7 +275,7 @@ export function TeamManagementModal({
   return (
     <div className={
     inline
-      ? 'relative w-full min-w-0'
+      ? 'relative w-full min-w-0 flex flex-col flex-1 min-h-0 overflow-hidden'
       : 'fixed inset-0 z-[200] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4'
   }>
       <motion.div
@@ -290,7 +288,7 @@ export function TeamManagementModal({
         exit={{ opacity: 0, scale: 0.95, y: 20 }}
         className={
     inline
-      ? 'bg-white rounded-xl border border-gray-200 w-full min-w-0 flex flex-col'
+      ? 'bg-white rounded-xl border border-gray-200 w-full min-w-0 flex flex-col flex-1 min-h-0 overflow-hidden'
       : 'bg-white rounded-2xl shadow-2xl w-full max-w-6xl max-h-[90vh] flex flex-col overflow-hidden'
   }
       >
@@ -386,15 +384,23 @@ export function TeamManagementModal({
               />
             </div>
 
-            <div className="flex gap-1">
+            <div className="flex flex-wrap gap-1 min-w-0">
               {[
                 { value: 'TOUS', label: 'Tous', color: 'blue' },
-                { value: 'COMMERCIAL', label: 'Commerciaux', color: 'blue' },
-                {
-                  value: 'CHEF_COMMERCIAL',
-                  label: 'Chefs',
-                  color: 'purple',
-                },
+                ...Array.from(
+                  new Map(
+                    members.map(member => [
+                      member.profil_code,
+                      {
+                        value: member.profil_code,
+                        label: member.profil_libelle || member.profil_code,
+                        color: member.profil_code === 'CHEF_COMMERCIAL'
+                          ? 'purple'
+                          : 'blue'
+                      }
+                    ])
+                  ).values()
+                )
               ].map((f) => (
                 <button
                   key={f.value}
@@ -441,7 +447,7 @@ export function TeamManagementModal({
         {/* LISTE DES MEMBRES */}
         <div className={
     inline
-      ? 'w-full min-w-0 p-2 sm:p-4'
+      ? 'w-full min-w-0 min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain p-2 sm:p-4'
       : 'flex-1 overflow-y-auto p-4'
   }>
           {loading ? (
@@ -670,7 +676,7 @@ function TeamMemberForm({
     fonction: 'Agent commercial',
     departement: 'Commercial',
     adresse: '',
-    id_profil: 3,
+    profil_code: 'COMMERCIAL',
     zone_niveau: 'National',
   });
   const [loading, setLoading] = useState(false);
@@ -698,7 +704,7 @@ function TeamMemberForm({
         fonction: 'Agent commercial',
         departement: 'Commercial',
         adresse: '',
-        id_profil: 3,
+        profil_code: 'COMMERCIAL',
         zone_niveau: 'National',
       });
       setEmailManuallyEdited(false);
@@ -745,6 +751,10 @@ function TeamMemberForm({
 
   // ✅ Prévisualisation de l'email généré
   const previewEmail = generateEmailFromPrenom(formData.prenom);
+  const { user: formActor } = useAuth();
+  const canCreateChief = [
+    'ADMIN', 'ADMIN_SYSTEM', 'SUPER_ADMIN', 'DG', 'PDG'
+  ].includes(formActor?.profil || '');
 
   if (!isOpen || !canManageTeam) return null;
 
@@ -943,17 +953,17 @@ function TeamMemberForm({
               </label>
               <select
                 required
-                value={formData.id_profil}
+                value={formData.profil_code}
                 onChange={(e) =>
                   setFormData({
                     ...formData,
-                    id_profil: parseInt(e.target.value),
+                    profil_code: e.target.value,
                   })
                 }
                 className="w-full px-2.5 py-1.5 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
               >
-                <option value={3}>💼 Commercial</option>
-                <option value={10}>👑 Chef Commercial</option>
+                <option value="COMMERCIAL">💼 Commercial</option>
+                {canCreateChief && (<option value="CHEF_COMMERCIAL">👑 Chef Commercial</option>)}
               </select>
             </div>
 

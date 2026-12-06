@@ -124,7 +124,7 @@ export async function POST(request:Request) {
     const dump=process.env.GDP_MYSQLDUMP || (process.platform==='win32'?'C:\\xampp\\mysql\\bin\\mysqldump.exe':'mysqldump');
     const env={...process.env,MYSQL_PWD:process.env.MYSQL_PASSWORD||''};
     console.log('[GDP BACKUP] Export MySQL');
-    await run(dump,['--host='+ (process.env.MYSQL_HOST||'127.0.0.1'),'--port='+ (process.env.MYSQL_PORT||'3306'),'--user='+ (process.env.MYSQL_USER||'root'),'--default-character-set=utf8mb4','--single-transaction','--quick','--skip-lock-tables','--routines','--events','--triggers','--hex-blob','--databases',db],stage,env,path.join(stage,'database','gdp.sql'));
+    await run(dump,['--host='+ (process.env.MYSQL_HOST||'127.0.0.1'),'--port='+ (process.env.MYSQL_PORT||'3306'),'--user='+ (process.env.MYSQL_USER||'root'),'--default-character-set=utf8mb4','--single-transaction','--quick','--skip-lock-tables','--no-tablespaces','--routines','--events','--triggers','--hex-blob','--databases',db],stage,env,path.join(stage,'database','gdp.sql'));
     console.log('[GDP BACKUP] Export SQL termine');
     const mapping=[];
     for(let i=0;i<roots.length;i++){

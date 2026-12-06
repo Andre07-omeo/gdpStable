@@ -6,6 +6,8 @@ import { withGdpAudit } from "@/lib/gdpAudit";
 import { NextRequest, NextResponse } from 'next/server';
 import mysql from 'mysql2/promise';
 import jwt from 'jsonwebtoken';
+import { normalizeRole } from '@/lib/userRoles';
+import { getJwtSecret } from '@/lib/jwt-secret';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,14 +32,13 @@ function getUserFromToken(request: NextRequest): {
       request.headers.get('Authorization')?.replace('Bearer ', '');
     if (!token) return null;
 
-    const decoded = jwt.verify(
-      token,
-      process.env.JWT_SECRET!
-    ) as any;
+    const secret = getJwtSecret();
+    if (!secret) return null;
+    const decoded = jwt.verify(token, secret) as any;
 
     return {
-      userId: decoded.userId || decoded.id,
-      profil: decoded.profil,
+      userId: Number(decoded.userId ?? decoded.id_user ?? decoded.id),
+      profil: normalizeRole(decoded.profil || decoded.role) || '',
       id_profil: decoded.id_profil,
     };
   } catch {
@@ -46,6 +47,7 @@ function getUserFromToken(request: NextRequest): {
 }
 
  async function gdpAuditInternal_GET(request: NextRequest) {
+  let connection: mysql.PoolConnection | null = null;
   try {
     const currentUser = getUserFromToken(request);
 
@@ -56,10 +58,19 @@ function getUserFromToken(request: NextRequest): {
       );
     }
 
+    const allowedRoles = ['COMMERCIAL', 'CHEF_COMMERCIAL', 'ADMIN_SYSTEM', 'ADMIN', 'DG', 'PDG', 'SUPER_ADMIN'];
+    const [actorRows] = await pool.query(
+      'SELECT p.code FROM user u JOIN profil p ON p.id_profil = u.id_profil WHERE u.id_user = ? AND u.actif = 1',
+      [currentUser.userId]
+    );
+    if (!allowedRoles.includes(currentUser.profil) || normalizeRole((actorRows as any[])[0]?.code) !== currentUser.profil) {
+      return NextResponse.json({ success: false, error: 'Acces refuse' }, { status: 403 });
+    }
+
     const searchParams = request.nextUrl.searchParams;
     const searchTerm = searchParams.get('search');
 
-    const connection = await pool.getConnection();
+    connection = await pool.getConnection();
 
     // ✅ REQUÊTE CORRIGÉE
     // RÈGLE STRICTE : jours_restants < 16 (strictement inférieur)
@@ -127,11 +138,10 @@ function getUserFromToken(request: NextRequest): {
         r.id_commercial = ? 
         OR r.id_commercial IN (
           SELECT id_user FROM user 
-          WHERE id_manager = ? 
-          AND id_profil IN (SELECT id_profil FROM profil WHERE code = 'COMMERCIAL')
+          WHERE id_profil IN (SELECT id_profil FROM profil WHERE code = 'COMMERCIAL')
         )
       )`;
-      params.push(currentUser.userId, currentUser.userId);
+      params.push(currentUser.userId);
     }
 
     if (searchTerm && searchTerm.trim() !== '') {
@@ -148,7 +158,6 @@ function getUserFromToken(request: NextRequest): {
     query += ` ORDER BY jours_restants ASC, r.date_creation DESC`;
 
     const [rows] = await connection.query(query, params);
-    connection.release();
 
     const reservations = Array.isArray(rows) ? rows : [];
 
@@ -177,6 +186,8 @@ function getUserFromToken(request: NextRequest): {
       { success: false, error: error.message || 'Erreur serveur' },
       { status: 500 }
     );
+  } finally {
+    if (connection) connection.release();
   }
 }
 

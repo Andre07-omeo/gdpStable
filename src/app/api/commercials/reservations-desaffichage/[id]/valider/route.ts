@@ -6,6 +6,8 @@ import { withGdpAudit } from "@/lib/gdpAudit";
 import { NextRequest, NextResponse } from 'next/server';
 import mysql from 'mysql2/promise';
 import jwt from 'jsonwebtoken';
+import { normalizeRole } from '@/lib/userRoles';
+import { getJwtSecret } from '@/lib/jwt-secret';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,14 +31,13 @@ function getUserFromToken(request: NextRequest): {
       request.headers.get('Authorization')?.replace('Bearer ', '');
     if (!token) return null;
 
-    const decoded = jwt.verify(
-      token,
-      process.env.JWT_SECRET!
-    ) as any;
+    const secret = getJwtSecret();
+    if (!secret) return null;
+    const decoded = jwt.verify(token, secret) as any;
 
     return {
-      userId: decoded.userId || decoded.id,
-      profil: decoded.profil,
+      userId: Number(decoded.userId ?? decoded.id_user ?? decoded.id),
+      profil: normalizeRole(decoded.profil || decoded.role) || '',
     };
   } catch {
     return null;
@@ -65,6 +66,14 @@ function getUserFromToken(request: NextRequest): {
       );
     }
 
+    const [actorRows] = await connection.query(
+      'SELECT p.code FROM user u JOIN profil p ON p.id_profil = u.id_profil WHERE u.id_user = ? AND u.actif = 1',
+      [currentUser.userId]
+    );
+    if (normalizeRole((actorRows as any[])[0]?.code) !== currentUser.profil) {
+      await connection.rollback(); connection.release();
+      return NextResponse.json({ success: false, error: 'Acces refuse' }, { status: 403 });
+    }
     const canValidate =
       currentUser.profil === 'CHEF_COMMERCIAL' ||
       currentUser.profil === 'SUPER_ADMIN' ||
@@ -98,6 +107,7 @@ function getUserFromToken(request: NextRequest): {
          lr.id_ligne, 
          lr.id_reservation, 
          lr.id_face,
+         r.id_commercial,
          DATEDIFF(r.date_fin_campagne, CURDATE()) AS jours_restants
        FROM ligne_reservation lr
        INNER JOIN reservation r ON lr.id_reservation = r.id_reservation
@@ -115,6 +125,16 @@ function getUserFromToken(request: NextRequest): {
     }
 
     const ligne = (rows as any[])[0];
+    if (currentUser.profil === 'CHEF_COMMERCIAL' && Number(ligne.id_commercial) !== currentUser.userId) {
+      const [owners] = await connection.query(
+        'SELECT p.code FROM user u JOIN profil p ON p.id_profil = u.id_profil WHERE u.id_user = ?',
+        [ligne.id_commercial]
+      );
+      if (normalizeRole((owners as any[])[0]?.code) !== 'COMMERCIAL') {
+        await connection.rollback(); connection.release();
+        return NextResponse.json({ success: false, error: 'Reservation hors perimetre' }, { status: 403 });
+      }
+    }
 
     // ✅ VÉRIFIER : la validation n'est possible QUE si jours_restants < 0
     if (Number(ligne.jours_restants) >= 0) {

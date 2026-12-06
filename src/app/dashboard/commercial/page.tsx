@@ -542,6 +542,9 @@ function CommercialDashboardInner() {
     return RESERVATIONS_MANAGEMENT_ALLOWED_PROFILS.includes(profil);
   }, [user?.profil]);
 
+  const [managementSection, setManagementSection] =
+    useState<'reservations' | 'agents'>('reservations');
+
   const initialTab = (searchParams.get('tab') as TabKey) || 'dashboard';
 
   const allowedTabs: TabKey[] = useMemo(() => {
@@ -981,7 +984,7 @@ const statsCards = [
       baseTabs.push({
         key: 'reservations' as TabKey,
         icon: <ClipboardCheck size={16} />,
-        label: 'Gestion des réservations',
+        label: 'Gestion',
         shortLabel: 'Gestion',
       });
     }
@@ -1034,6 +1037,12 @@ const statsCards = [
       {/* HEADER */}
       <div className="shrink-0 z-40">
         <CommercialHeader
+          managementSection={managementSection}
+          onManagementSectionChange={
+            canManageReservations
+              ? setManagementSection
+              : undefined
+          }
           user={user}
           onLogout={logout}
           onRefresh={refreshData}
@@ -1105,7 +1114,12 @@ const statsCards = [
       {/* Navigation integree au header */}
 
       {/* CONTENU PRINCIPAL */}
-      <main className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden flex flex-col">
+      <main className={
+        'flex-1 min-h-0 w-full overflow-x-hidden flex flex-col ' +
+        (activeTab === 'reservations'
+          ? 'overflow-hidden'
+          : 'overflow-y-auto')
+      }>
         <div className="w-full min-w-0 max-w-[1920px] 2xl:max-w-none mx-auto px-2 sm:px-4 lg:px-6 py-2 flex-1 flex flex-col min-h-0">
           
           {/* 🧹 Bandeau de nettoyage */}
@@ -1224,11 +1238,21 @@ const statsCards = [
 
           {/* ONGLET GESTION RÉSERVATIONS */}
           {activeTab === 'reservations' && canManageReservations && (
-            <ReservationsManagementModal
-              isOpen={true}
-              onClose={() => handleTabChange('dashboard')}
-              inline={true}
-            />
+            <div className="flex-1 min-h-0 min-w-0 w-full flex flex-col overflow-hidden">
+              {managementSection === 'reservations' ? (
+                <ReservationsManagementModal
+                  isOpen={true}
+                  inline={true}
+                  onClose={() => handleTabChange('dashboard')}
+                />
+              ) : (
+                <TeamManagementModal
+                  isOpen={true}
+                  inline={true}
+                  onClose={() => handleTabChange('dashboard')}
+                />
+              )}
+            </div>
           )}
 
           {/* ONGLET RÉSERVATIONS EN ATTENTE */}

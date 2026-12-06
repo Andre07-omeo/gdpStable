@@ -1,4 +1,4 @@
-﻿# ============================================
+# ============================================
 # DOCKERFILE — Gestion Panneaux (Next.js 14)
 # Version optimisée — évite le chown -R (cause erreur 137)
 # ============================================
@@ -47,7 +47,7 @@ RUN npm run build
 # ÉTAPE 3 — Runtime
 # ============================================
 FROM node:20-alpine AS runner
-RUN apk add --no-cache libc6-compat openssl curl
+RUN apk add --no-cache libc6-compat openssl curl mariadb-client mariadb-connector-c zip
 WORKDIR /app
 
 ENV NODE_ENV=production

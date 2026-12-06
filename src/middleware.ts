@@ -170,6 +170,13 @@ function getApiAllowedRoles(pathname: string, method: string): string[] | null {
   ) {
     return ['SUPER_ADMIN', 'ADMIN_SYSTEM', 'DG', 'PDG', 'CHEF_COMMERCIAL'];
   }
+  if (
+    (pathname === '/api/commercials/reservations' && ['GET','POST'].includes(method.toUpperCase())) ||
+    (pathname === '/api/commercials/reservations-manage' && ['GET','PUT'].includes(method.toUpperCase())) ||
+    /^\/api\/commercials\/reservations\/\d+\/(modifier|prolonger)\/?$/.test(pathname)
+  ) {
+    return ['SUPER_ADMIN','ADMIN_SYSTEM','ADMIN','DG','PDG','CHEF_COMMERCIAL','COMMERCIAL'];
+  }
   if (pathname.startsWith('/api/commercials')) {
     if (pathname.includes('/facture')) {
       return [

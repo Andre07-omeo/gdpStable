@@ -117,11 +117,27 @@ export async function GET(request: NextRequest) {
       return reply({ error: 'Non autorise' }, 401);
     }
 
-    if (!['DG', 'PDG', 'SUPER_ADMIN'].includes(
-      String(actor.profil || '').toUpperCase()
-    )) {
+    // GDP_PRESENCE_ROLE_SCOPE_V1
+
+    const actorRole = String(actor.profil || '')
+      .trim()
+      .toUpperCase();
+
+    const allowedRoles = [
+      'DG',
+      'PDG',
+      'SUPER_ADMIN',
+      'ADMIN',
+      'ADMIN_SYSTEM',
+      'CHEF_COMMERCIAL'
+    ];
+
+    if (!allowedRoles.includes(actorRole)) {
       return reply({ error: 'Acces refuse' }, 403);
     }
+
+    const commercialOnly =
+      actorRole === 'CHEF_COMMERCIAL';
 
     const userColumns = await columns('user');
     const profileColumns = await columns('profil');
@@ -194,6 +210,16 @@ export async function GET(request: NextRequest) {
 
     const uid = 'u.' + quote(userId);
 
+    if (commercialOnly && !profileColumns.includes('code')) {
+      return reply({
+        error: 'Code du profil introuvable'
+      }, 500);
+    }
+
+    const scopeParams: string[] = commercialOnly
+      ? ['COMMERCIAL']
+      : [];
+
     const sql = [
       'SELECT',
       uid + ' AS id,',
@@ -248,13 +274,17 @@ export async function GET(request: NextRequest) {
 
       
 
+      commercialOnly
+        ? 'WHERE p.' + quote('code') + ' = ?'
+        : '',
+
       'ORDER BY en_ligne DESC, nom ASC'
 
     ].join(' ');
 
     const [rows] = await getAuditPool().execute(
       sql,
-      []
+      scopeParams
     );
 
     return reply({

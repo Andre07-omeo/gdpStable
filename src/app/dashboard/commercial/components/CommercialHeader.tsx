@@ -254,6 +254,11 @@ export function CommercialHeader({
 
   const hasNavigation = navigation.length > 0;
 
+  // GDP_GESTION_HEADER_V3
+  const showManagementTabs =
+    !!onManagementSectionChange &&
+    ['agents', 'reservations'].includes(activeTab || '');
+
   const showDashboardStatus =
     activeTab === 'dashboard' &&
     dashboardStatus !== undefined &&
@@ -610,7 +615,7 @@ export function CommercialHeader({
               </button>
 
               {/* Titre desktop */}
-              <div className={showDashboardStatus ? "hidden 2xl:block min-w-0" : "hidden lg:block min-w-0"}>
+              <div className={(showDashboardStatus || showManagementTabs) ? "hidden 2xl:block min-w-0" : "hidden lg:block min-w-0"}>
                 <h1 className="text-lg sm:text-xl font-bold text-white tracking-tight flex items-center gap-2">
                   <span className={theme.accent}>GDP</span>
                   <span className="text-white/60">|</span>
@@ -628,7 +633,7 @@ export function CommercialHeader({
 
               {/* Titre mobile */}
               <div className={(showDashboardStatus ||
-    (activeTab === 'agents' && onManagementSectionChange))
+    (showManagementTabs))
       ? "hidden"
       : "lg:hidden min-w-0"}>
                 <h1 className="text-sm font-bold text-white flex items-center gap-1">
@@ -652,16 +657,16 @@ export function CommercialHeader({
 <nav
   aria-label="Navigation principale"
   className={
-    activeTab === 'agents' && onManagementSectionChange
+    showManagementTabs
       ? 'flex items-center flex-nowrap gap-1 w-full min-w-0 overflow-x-auto'
       : 'hidden lg:flex items-center flex-nowrap gap-1 w-full min-w-0'
   }
 >
   {orderedNavigation.map(tab =>
     
-tab.key === 'agents' &&
-activeTab === 'agents' &&
-onManagementSectionChange ? (
+['agents', 'reservations'].includes(tab.key) &&
+tab.key === activeTab &&
+showManagementTabs ? (
 
   
 
@@ -669,7 +674,7 @@ onManagementSectionChange ? (
   key={tab.key}
   role="tablist"
   aria-label="Gestions"
-  className="flex-[2] shrink-0 min-w-[152px] h-10 grid grid-cols-2 gap-0.5 rounded-lg bg-black/20 p-0.5"
+  className="flex-1 lg:flex-[3] shrink-0 min-w-[140px] h-10 grid grid-cols-2 gap-0.5 rounded-lg bg-black/20 p-0.5"
 >
 
   <button
@@ -728,7 +733,7 @@ onManagementSectionChange ? (
         }
         onClick={tab.onClick}
         className={
-          'relative flex-1 min-w-0 h-10 flex items-center justify-center gap-1 px-1 xl:px-2 rounded-lg text-[11px] xl:text-xs font-semibold whitespace-nowrap transition-colors duration-150 ' +
+          (showManagementTabs ? 'hidden lg:flex ' : 'flex ') + 'relative flex-1 min-w-0 h-10 items-center justify-center gap-1 px-1 xl:px-2 rounded-lg text-[11px] xl:text-xs font-semibold whitespace-nowrap transition-colors duration-150 ' +
           (activeTab === tab.key
             ? 'bg-white/20 text-amber-300'
             : 'text-white/85 hover:bg-white/10 hover:text-white')
@@ -740,7 +745,7 @@ onManagementSectionChange ? (
 
         <span
           className={
-            activeTab === 'agents'
+            showManagementTabs
     ? 'hidden 2xl:inline truncate'
     : showDashboardStatus
       ? 'hidden xl:inline truncate'

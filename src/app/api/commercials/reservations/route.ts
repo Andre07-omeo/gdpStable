@@ -223,8 +223,8 @@ function calculateExpirationWorkingHours(startDate: Date): Date {
         `SELECT u.id_user
          FROM user u
          INNER JOIN profil p ON p.id_profil = u.id_profil
-         WHERE u.id_manager = ? AND p.code = 'COMMERCIAL' AND u.actif = 1`,
-        [currentUser.userId]
+         WHERE p.code = 'COMMERCIAL' AND u.actif = 1`,
+        []
       );
       const belongsToTeam = teamRows.some(
         (row) => Number(row.id_user) === commercialId
@@ -438,6 +438,15 @@ const [overlapCheck] =
       return NextResponse.json({ error: 'Non authentifié' }, { status: 401 });
     }
 
+    const allowedRoles = ['COMMERCIAL', 'CHEF_COMMERCIAL', 'ADMIN_SYSTEM', 'ADMIN', 'DG', 'PDG', 'SUPER_ADMIN'];
+    const [actorRows] = await pool.query(
+      'SELECT p.code FROM user u JOIN profil p ON p.id_profil = u.id_profil WHERE u.id_user = ? AND u.actif = 1',
+      [currentUser.userId]
+    );
+    if (!allowedRoles.includes(currentUser.profil) || normalizeRole((actorRows as any[])[0]?.code) !== currentUser.profil) {
+      return NextResponse.json({ success: false, error: 'Acces refuse' }, { status: 403 });
+    }
+
     const searchParams = request.nextUrl.searchParams;
     const id_face = searchParams.get('id_face');
 
@@ -493,10 +502,10 @@ const [overlapCheck] =
           SELECT u.id_user
           FROM user u
           INNER JOIN profil p ON p.id_profil = u.id_profil
-          WHERE u.id_manager = ? AND p.code = 'COMMERCIAL' AND u.actif = 1
+          WHERE p.code = 'COMMERCIAL'
         )
       )`;
-      params.push(currentUser.userId, currentUser.userId);
+      params.push(currentUser.userId);
     }
     query += ` ORDER BY r.date_creation DESC`;
 

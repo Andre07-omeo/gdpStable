@@ -43,8 +43,8 @@ function getUserFromToken(request: NextRequest): {
     ) as any;
 
     return {
-      userId: decoded.userId || decoded.id_user || decoded.id,
-      profil: normalizeRole(decoded.profil) || '',
+      userId: Number(decoded.userId ?? decoded.id_user ?? decoded.id),
+      profil: normalizeRole(decoded.profil || decoded.role) || '',
     };
   } catch {
     return null;
@@ -177,8 +177,8 @@ function toDateOnly(value: unknown): string | null {
         `SELECT u.id_user
          FROM user u
          INNER JOIN profil p ON p.id_profil = u.id_profil
-         WHERE u.id_manager = ? AND p.code = 'COMMERCIAL' AND u.actif = 1`,
-        [currentUser.userId]
+         WHERE p.code = 'COMMERCIAL'`,
+        []
       );
       const inTeam = (teamRows as any[]).some(
         (row) => Number(row.id_user) === Number(reservation.id_commercial)

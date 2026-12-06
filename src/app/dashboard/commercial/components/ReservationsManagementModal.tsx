@@ -41,6 +41,7 @@ interface Reservation {
   est_verrouille: number;
   date_verrouillage: string | null;
   photoCampagneUrl: string | null;
+  videoCampagneUrl?: string | null;
   id_client: number;
   client_nom: string;
   client_email: string;
@@ -228,6 +229,7 @@ function ReservationsContent({ onClose, inline }: ContentProps) {
     try {
       setLoadError('');
       const params = new URLSearchParams();
+      params.set('_ts', String(Date.now()));
 
       const response = await fetch(
         `/api/commercials/reservations-manage?${params.toString()}`,
@@ -236,16 +238,17 @@ function ReservationsContent({ onClose, inline }: ContentProps) {
       const data = await response.json();
 
       if (!response.ok || !data.success) {
-        throw new Error('Chargement impossible');
+        throw new Error(`Chargement impossible (HTTP ${response.status})`);
       }
 
-      setReservations(
-        Array.isArray(data.data) ? data.data : []
-      );
+      if (!Array.isArray(data.data)) throw new Error('Format de reservations invalide');
+      setReservations(data.data);
     } catch (error) {
       console.error('Erreur chargement reservations:', error);
       setLoadError(
-        'Impossible de charger les reservations. Actualisez la liste.'
+        error instanceof Error
+          ? error.message
+          : 'Impossible de charger les reservations. Actualisez la liste.'
       );
     } finally {
       setLoading(false);
@@ -256,7 +259,7 @@ function ReservationsContent({ onClose, inline }: ContentProps) {
   // EFFECTS
   // ============================================
   useEffect(() => {
-    if (activeTab === 'toutes') fetchReservations();
+    if (user && activeTab === 'toutes') fetchReservations();
   }, [activeTab, user]);
 
   // ============================================
@@ -390,7 +393,8 @@ function ReservationsContent({ onClose, inline }: ContentProps) {
   };
 
   const canModifier = (resa: Reservation): boolean => {
-    return resa.est_verrouille !== 1 || resa.statut !== 'ACTIVE';
+    return ['ADMIN', 'SUPER_ADMIN'].includes(user?.profil || '') ||
+      resa.est_verrouille !== 1 || resa.statut !== 'ACTIVE';
   };
 
   return (
@@ -744,7 +748,7 @@ function ReservationsContent({ onClose, inline }: ContentProps) {
           {/* LISTE */}
           <div
             className={`${
-              inline ? '' : 'flex-1 overflow-y-auto'
+              'flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain'
             } p-1.5 sm:p-2`}
           >
             {loading ? (
@@ -889,7 +893,7 @@ function ReservationsContent({ onClose, inline }: ContentProps) {
                           </button>
                         
 
-    {!String(resa.photoCampagneUrl || '').trim() && (
+    {!String(resa.photoCampagneUrl || '').trim() && !String(resa.videoCampagneUrl || '').trim() && (
 
       <button
         type="button"
@@ -979,7 +983,7 @@ function ReservationsContent({ onClose, inline }: ContentProps) {
       {activeTab === 'desaffichage' && (
         <div
           className={`${
-            inline ? '' : 'flex-1 overflow-y-auto'
+            'flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain'
           } flex items-center justify-center p-4 sm:p-6 md:p-10`}
         >
           <div className="max-w-lg w-full text-center">
@@ -1177,7 +1181,7 @@ export function ReservationsManagementModal({
   if (inline) {
     if (!isOpen) return null;
     return (
-      <div className="bg-white rounded-xl shadow-sm ring-1 ring-slate-200 overflow-hidden">
+      <div className="bg-white rounded-xl shadow-sm ring-1 ring-slate-200 overflow-hidden flex flex-col flex-1 min-h-0 w-full">
         <ReservationsContent onClose={onClose} inline={true} />
       </div>
     );
@@ -1190,7 +1194,7 @@ export function ReservationsManagementModal({
         initial={{ opacity: 0, scale: 0.95, y: 20 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.95, y: 20 }}
-        className="bg-white rounded-none sm:rounded-2xl shadow-2xl w-full h-full sm:h-auto sm:max-h-[95vh] md:max-h-[90vh] max-w-full sm:max-w-3xl md:max-w-5xl lg:max-w-7xl flex flex-col overflow-hidden"
+        className="bg-white rounded-none sm:rounded-2xl shadow-2xl w-full h-full sm:h-[95dvh] md:h-[90dvh] min-h-0 max-w-full sm:max-w-3xl md:max-w-5xl lg:max-w-7xl flex flex-col overflow-hidden"
       >
         <ReservationsContent onClose={onClose} inline={false} />
       </motion.div>

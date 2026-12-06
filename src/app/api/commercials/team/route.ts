@@ -7,6 +7,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import mysql from 'mysql2/promise';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import { normalizeRole } from '@/lib/userRoles';
+import { getJwtSecret } from '@/lib/jwt-secret';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,14 +42,13 @@ function getUserFromToken(request: NextRequest): {
       request.headers.get('Authorization')?.replace('Bearer ', '');
     if (!token) return null;
 
-    const decoded = jwt.verify(
-      token,
-      process.env.JWT_SECRET!
-    ) as any;
+    const secret = getJwtSecret();
+    if (!secret) return null;
+    const decoded = jwt.verify(token, secret) as any;
 
     return {
-      userId: decoded.userId || decoded.id,
-      profil: decoded.profil,
+      userId: Number(decoded.userId ?? decoded.id_user ?? decoded.id),
+      profil: normalizeRole(decoded.profil || decoded.role) || '',
       id_profil: decoded.id_profil,
     };
   } catch {
@@ -104,16 +105,22 @@ function getUserFromToken(request: NextRequest): {
         FROM user u
         INNER JOIN profil p ON p.id_profil = u.id_profil
         WHERE p.code IN ('COMMERCIAL', 'CHEF_COMMERCIAL')
+          AND (
+            ? <> 'CHEF_COMMERCIAL'
+            OR p.code = 'COMMERCIAL'
+          )
         ORDER BY 
           p.niveauHierarchique DESC,
           u.nom ASC,
           u.prenom ASC
       `;
+      params = [currentUser.profil];
     }
     // ✅ SUPER_ADMIN / ADMIN / DG / PDG → voit tout le monde
     else if (
       currentUser.profil === 'SUPER_ADMIN' ||
       currentUser.profil === 'ADMIN_SYSTEM' ||
+      currentUser.profil === 'ADMIN' ||
       currentUser.profil === 'DG' ||
       currentUser.profil === 'PDG'
     ) {
@@ -222,6 +229,74 @@ function getUserFromToken(request: NextRequest): {
     }
 
     const body = await request.json();
+
+    // GDP_DYNAMIC_COMMERCIAL_ROLE_V1
+
+    const [actorRows] = await connection.query(
+      `SELECT p.code
+       FROM user u
+       JOIN profil p ON p.id_profil = u.id_profil
+       WHERE u.id_user = ? AND u.actif = 1`,
+      [currentUser.userId]
+    );
+
+    const actor = (actorRows as any[])[0];
+
+    const actorRole = normalizeRole(actor?.code);
+
+    const managers = [
+      'ADMIN', 'ADMIN_SYSTEM', 'SUPER_ADMIN', 'DG', 'PDG'
+    ];
+
+    if (
+      !actorRole ||
+      actorRole !== currentUser.profil ||
+      ![...managers, 'CHEF_COMMERCIAL', 'COMMERCIAL'].includes(actorRole)
+    ) {
+      await connection.rollback();
+      connection.release();
+
+      return NextResponse.json(
+        { success: false, error: 'Creation de compte interdite' },
+        { status: 403 }
+      );
+    }
+
+    const requestedRole = String(
+      body.profil_code || ''
+    ).trim().toUpperCase();
+
+    const allowedRoles = managers.includes(actorRole)
+      ? ['COMMERCIAL', 'CHEF_COMMERCIAL']
+      : ['COMMERCIAL'];
+
+    if (!allowedRoles.includes(requestedRole)) {
+      await connection.rollback();
+      connection.release();
+
+      return NextResponse.json(
+        { success: false, error: 'Profil non autorise' },
+        { status: 403 }
+      );
+    }
+
+    const [roleRows] = await connection.query(
+      'SELECT id_profil FROM profil WHERE code = ?',
+      [requestedRole]
+    );
+
+    if ((roleRows as any[]).length !== 1) {
+      await connection.rollback();
+      connection.release();
+
+      return NextResponse.json(
+        { success: false, error: 'Profil absent ou ambigu dans MySQL' },
+        { status: 400 }
+      );
+    }
+
+    // Ne jamais faire confiance a un ID fourni par le navigateur.
+    body.id_profil = Number((roleRows as any[])[0].id_profil);
     const {
       nom,
       prenom,
@@ -305,16 +380,10 @@ function getUserFromToken(request: NextRequest): {
     // ============================================
     const passwordToUse = password || DEFAULT_PASSWORD;
 
-    console.log('🔐 Mot de passe utilisé (avant hash):', passwordToUse);
 
     // ✅ Hash avec bcrypt (10 rounds)
     const hashedPassword = await bcrypt.hash(passwordToUse, 10);
 
-    console.log(
-      '🔐 Hash généré (début):',
-      hashedPassword.substring(0, 30) + '...'
-    );
-    console.log('🔐 Longueur du hash:', hashedPassword.length);
 
     // ✅ Vérification immédiate (optionnelle mais utile pour débug)
     const verifyHash = await bcrypt.compare(passwordToUse, hashedPassword);
@@ -371,7 +440,7 @@ function getUserFromToken(request: NextRequest): {
     console.log('✅ Nouveau membre créé avec succès:');
     console.log('   ID:', newUserId);
     console.log('   Email:', email);
-    console.log('   Mot de passe:', passwordToUse);
+
 
     return NextResponse.json({
       success: true,

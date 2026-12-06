@@ -62,7 +62,7 @@ const VALID_TABS = [
 
 type TabId = typeof VALID_TABS[number];
 
-const DEFAULT_TAB: TabId = 'dashboard';
+const DEFAULT_TAB: TabId = 'statistiques';
 
 function isValidTab(value: string | null): value is TabId {
   return !!value && (VALID_TABS as readonly string[]).includes(value);
@@ -182,7 +182,7 @@ function AdminDashboardContent() {
 
   // ✅ Vérif droits
   useEffect(() => {
-    if (user && user.profil !== 'SUPER_ADMIN' && user.profil !== 'ADMIN_SYSTEM') {
+    if (user && !['SUPER_ADMIN', 'ADMIN_SYSTEM', 'ADMIN'].includes(user.profil)) {
       router.push('/dashboard');
     }
     setIsLoading(false);
@@ -336,8 +336,8 @@ function AdminDashboardContent() {
   const isSuperAdmin = user.profil === 'SUPER_ADMIN';
 
   const menuItems: { id: TabId; label: string; icon: any }[] = [
-    { id: 'dashboard', label: 'Monitoring', icon: Activity },
     { id: 'statistiques', label: 'Statistiques', icon: BarChart3 },
+    { id: 'dashboard', label: 'Monitoring', icon: Activity },
     { id: 'panneaux', label: 'Panneaux', icon: MapPin },
     { id: 'carte', label: 'Carte', icon: MapIcon }, // ✅ AJOUT
 
@@ -466,7 +466,7 @@ function AdminDashboardContent() {
             onRefresh={handleRefresh}
             onNotificationsToggle={() => setActiveModule('notifications')}
             notificationCount={notificationCount}
-            onDashboardToggle={() => setActiveModule('dashboard')}
+            onDashboardToggle={() => setActiveModule('statistiques')}
             onPanneauxToggle={() => setActiveModule('panneaux')}
             onReservationsToggle={() => setActiveModule('reservations')}
             onUsersToggle={() => setActiveModule('users')}

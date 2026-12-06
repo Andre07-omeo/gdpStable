@@ -639,7 +639,7 @@ const statsCards = [
     { key: 'map' as TabKey, icon: <Map size={16} />, label: 'Carte interactive', shortLabel: 'Carte' },
     { key: 'pending' as TabKey, icon: <Clock size={16} />, label: 'Réservations', shortLabel: 'Réserv.' },
     { key: 'notifications' as TabKey, icon: <Bell size={16} />, label: 'Notifications', shortLabel: 'Notifs' },
-    { key: 'agents' as TabKey, icon: <Users size={16} />, label: 'Gestions', shortLabel: 'Gestions' },
+    { key: 'agents' as TabKey, icon: <Users size={16} />, label: 'Gestion', shortLabel: 'Gestions' },
   ];
 
   return (
@@ -697,8 +697,8 @@ const statsCards = [
       {/* Navigation integree au header */}
 
       {/* CONTENU PRINCIPAL */}
-      <main className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden">
-        <div className="w-full min-w-0 max-w-[1920px] 2xl:max-w-none mx-auto px-3 sm:px-4 md:px-6 lg:px-8 xl:px-10 2xl:px-12 py-3 sm:py-4 md:py-6">
+      <main className={'flex-1 min-h-0 w-full  overflow-x-hidden ' + (activeTab === 'agents' ? 'flex flex-col overflow-hidden' : 'overflow-y-auto')}>
+        <div className={'w-full min-w-0 max-w-[1920px] 2xl:max-w-none mx-auto px-3 sm:px-4 md:px-6 lg:px-8 xl:px-10 2xl:px-12 py-3 sm:py-4 md:py-6 ' + (activeTab === 'agents' ? 'flex flex-col flex-1 min-h-0 overflow-hidden' : '')}>
           <CleanupBanner status={cleanupStatus} onRetry={() => executerNettoyage(true)} onClose={() => setCleanupStatus({ kind: 'idle' })} />
 
           {/* ============================================
@@ -805,7 +805,7 @@ const statsCards = [
           
 {activeTab === 'agents' && (
 
-  <div className="w-full min-w-0 flex-1">
+  <div className="w-full min-w-0 flex-1 min-h-0 flex flex-col overflow-hidden">
 
     {/* Navigation mobile de Gestions uniquement */}
     
@@ -836,7 +836,7 @@ const statsCards = [
 
   <section
     role="tabpanel"
-    className="w-full min-w-0 flex-1"
+    className="w-full min-w-0 flex-1 min-h-0 flex flex-col overflow-hidden"
   >
 
     {features?.canManageTeam ? (
