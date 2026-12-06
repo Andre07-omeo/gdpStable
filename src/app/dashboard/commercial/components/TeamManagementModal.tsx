@@ -40,6 +40,9 @@ interface TeamMember {
   departement: string;
   actif: number;
   derniere_connexion: string | null;
+      dernier_evenement?: string | null;
+      dernier_evenement_libelle?: string;
+      interaction_active?: boolean;
   zone_travail: string | null;
   zone_niveau: string;
   created_at: string;
@@ -49,6 +52,7 @@ interface TeamMember {
 }
 
 interface TeamManagementModalProps {
+  inline?: boolean;
   isOpen: boolean;
   onClose: () => void;
 }
@@ -77,11 +81,133 @@ function generateEmailFromPrenom(prenom: string): string {
 // MODAL PRINCIPAL
 // ============================================
 export function TeamManagementModal({
+  inline = false,
   isOpen,
   onClose,
 }: TeamManagementModalProps) {
   const { user } = useAuth();
-  const [members, setMembers] = useState<TeamMember[]>([]);
+  const [members, setMembers] =
+    useState<TeamMember[]>([]);
+
+  const [gdpPresence, setGdpPresence] = useState<
+    Record<string, {
+      en_ligne: number | boolean;
+      derniere_connexion: string | null;
+      dernier_evenement?: string | null;
+      dernier_evenement_libelle?: string;
+      interaction_active?: boolean;
+    }>
+  >({});
+
+  const [gdpPresenceReady, setGdpPresenceReady] =
+    useState(false);
+
+  useEffect(() => {
+
+    if (!isOpen || !inline) return;
+
+    let active = true;
+    let running = false;
+
+    const controller = new AbortController();
+
+    const loadPresence = async () => {
+
+      if (!active || running) return;
+
+      running = true;
+
+      try {
+
+        const response = await fetch(
+          '/api/audit/presence',
+          {
+            credentials: 'same-origin',
+            cache: 'no-store',
+            signal: controller.signal
+          }
+        );
+
+        if (!response.ok) {
+          throw new Error('Presence indisponible');
+        }
+
+        const data = await response.json();
+
+        if (!Array.isArray(data.agents)) {
+          throw new Error('Liste invalide');
+        }
+
+        const next: Record<string, {
+          en_ligne: number | boolean;
+          derniere_connexion: string | null;
+      dernier_evenement?: string | null;
+      dernier_evenement_libelle?: string;
+      interaction_active?: boolean;
+        }> = {};
+
+        for (const agent of data.agents) {
+
+          next[String(agent.id)] = {
+            en_ligne: agent.en_ligne,
+            derniere_connexion:
+              agent.derniere_connexion || null,
+
+            dernier_evenement:
+              agent.dernier_evenement || null,
+
+            dernier_evenement_libelle:
+              agent.dernier_evenement_libelle,
+
+            interaction_active:
+              Number(agent.interaction_active) === 1
+          };
+        }
+
+        if (active) {
+
+          setGdpPresence(next);
+          setGdpPresenceReady(true);
+        }
+
+      } catch {
+
+        if (active) {
+          setGdpPresenceReady(false);
+        }
+
+      } finally {
+
+        running = false;
+      }
+    };
+
+    void loadPresence();
+
+    const timer = window.setInterval(
+      loadPresence,
+      5000
+    );
+
+    window.addEventListener(
+      'focus',
+      loadPresence
+    );
+
+    return () => {
+
+      active = false;
+      controller.abort();
+      window.clearInterval(timer);
+
+      window.removeEventListener(
+        'focus',
+        loadPresence
+      );
+    };
+
+  }, [isOpen, inline]);
+
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterRole, setFilterRole] = useState<
@@ -149,15 +275,27 @@ export function TeamManagementModal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[200] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div className={
+    inline
+      ? 'relative w-full min-w-0'
+      : 'fixed inset-0 z-[200] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4'
+  }>
       <motion.div
-        initial={{ opacity: 0, scale: 0.95, y: 20 }}
+        initial={inline ? false : {
+    opacity: 0,
+    scale: 0.95,
+    y: 20
+  }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.95, y: 20 }}
-        className="bg-white rounded-2xl shadow-2xl w-full max-w-6xl max-h-[90vh] flex flex-col overflow-hidden"
+        className={
+    inline
+      ? 'bg-white rounded-xl border border-gray-200 w-full min-w-0 flex flex-col'
+      : 'bg-white rounded-2xl shadow-2xl w-full max-w-6xl max-h-[90vh] flex flex-col overflow-hidden'
+  }
       >
         {/* HEADER BLEU */}
-        <div className="bg-gradient-to-r from-[#00539B] to-[#0077cc] px-6 py-3.5 flex items-center justify-between flex-shrink-0">
+        <div className={inline ? "hidden" : "bg-gradient-to-r from-[#00539B] to-[#0077cc] px-6 py-3.5 flex items-center justify-between flex-shrink-0"}>
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 bg-white/20 rounded-xl flex items-center justify-center">
               <Users className="w-5 h-5 text-white" />
@@ -171,13 +309,13 @@ export function TeamManagementModal({
               </h2>
             </div>
           </div>
-          <button
+          {!inline && (<button
             onClick={onClose}
             className="p-2 bg-white/20 hover:bg-red-500 rounded-lg transition"
             title="Fermer"
           >
             <X className="w-5 h-5 text-white" />
-          </button>
+          </button>)}
         </div>
 
         {/* STATS COMPACTES */}
@@ -237,7 +375,7 @@ export function TeamManagementModal({
         {/* FILTRES */}
         <div className="px-4 py-3 border-b border-gray-200 flex-shrink-0">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="relative flex-1 min-w-[180px]">
+            <div className="relative flex-1 min-w-0 sm:min-w-[180px]">
               <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
               <input
                 type="text"
@@ -301,7 +439,11 @@ export function TeamManagementModal({
         </div>
 
         {/* LISTE DES MEMBRES */}
-        <div className="flex-1 overflow-y-auto p-4">
+        <div className={
+    inline
+      ? 'w-full min-w-0 p-2 sm:p-4'
+      : 'flex-1 overflow-y-auto p-4'
+  }>
           {loading ? (
             <div className="flex flex-col items-center justify-center py-12">
               <Loader2 className="w-8 h-8 text-blue-600 animate-spin" />
@@ -335,6 +477,64 @@ export function TeamManagementModal({
                       ${isChef ? 'border-purple-200 bg-purple-50/30' : 'border-blue-200 bg-blue-50/30'}
                     `}
                   >
+{inline && (
+
+  <div className="mb-3 rounded-lg border border-gray-200 bg-white p-2">
+
+    {!gdpPresenceReady ||
+     !gdpPresence[String(member.id_user)] ? (
+
+      <span className="text-[11px] text-gray-500">
+        Statut indisponible
+      </span>
+
+    ) : Number(
+      gdpPresence[String(member.id_user)].en_ligne
+    ) === 1 ? (
+
+      <div className="flex items-center gap-2">
+
+        <span className="w-2.5 h-2.5 shrink-0 rounded-full bg-green-500" />
+
+        <span className="text-xs font-bold text-green-700">
+          En ligne
+        </span>
+
+      </div>
+
+    ) : (
+
+      <div>
+
+        <div className="flex items-center gap-2">
+
+          <span className="w-2.5 h-2.5 shrink-0 rounded-full bg-gray-400" />
+
+          <span className="text-xs font-bold text-gray-600">
+            Hors ligne
+          </span>
+
+        </div>
+
+        <p className="mt-1 text-[10px] text-gray-500">
+          Derni&egrave;re connexion :
+        </p>
+
+        <p className="text-xs font-semibold text-gray-700 break-words">
+
+          {gdpPresence[String(member.id_user)]
+            .dernier_evenement || 'Aucune donnée enregistrée'}
+
+        </p>
+
+      </div>
+
+    )}
+
+  </div>
+
+)}
+
                     <div className="flex items-center gap-2.5 mb-2">
                       <div
                         className={`
@@ -424,12 +624,12 @@ export function TeamManagementModal({
           <div className="text-xs text-gray-500">
             {filteredMembers.length} / {members.length} membre(s)
           </div>
-          <button
+          {!inline && (<button
             onClick={onClose}
             className="px-5 py-1.5 bg-gray-200 hover:bg-gray-300 text-gray-700 rounded-lg font-bold text-sm transition"
           >
             Fermer
-          </button>
+          </button>)}
         </div>
       </motion.div>
 

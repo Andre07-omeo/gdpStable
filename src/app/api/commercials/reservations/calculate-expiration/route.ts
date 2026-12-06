@@ -1,8 +1,9 @@
+import { withGdpAudit } from "@/lib/gdpAudit";
 // src/app/api/commercial/reservations/calculate-expiration/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
 
-export async function POST(request: NextRequest) {
+ async function gdpAuditInternal_POST(request: NextRequest) {
   try {
     const body = await request.json();
     const { dateCreation } = body;
@@ -64,3 +65,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withGdpAudit(gdpAuditInternal_POST);

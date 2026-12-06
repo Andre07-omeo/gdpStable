@@ -1,10 +1,52 @@
+import { withGdpAudit } from "@/lib/gdpAudit";
 import { NextRequest, NextResponse } from 'next/server';
 import pool from '@/lib/db';
+import jwt from 'jsonwebtoken';
+import { normalizeRole } from '@/lib/userRoles';
+import { getJwtSecret } from '@/lib/jwt-secret';
 
 export const dynamic = 'force-dynamic';
 
-export async function POST(req: NextRequest) {
-  const body = await req.json();
+function getUserFromToken(req: NextRequest): { userId: number; profil: string } | null {
+  const secret = getJwtSecret();
+  const token =
+    req.cookies.get('auth_token')?.value ||
+    req.headers.get('Authorization')?.replace(/^Bearer\s+/i, '');
+  if (!secret || !token) return null;
+
+  try {
+    const decoded = jwt.verify(token, secret) as any;
+    const userId = Number(decoded.userId ?? decoded.id_user ?? decoded.id);
+    const profil = normalizeRole(decoded.profil || decoded.role);
+    if (!Number.isSafeInteger(userId) || userId <= 0 || !profil) return null;
+    return { userId, profil };
+  } catch {
+    return null;
+  }
+}
+
+ async function gdpAuditInternal_POST(req: NextRequest) {
+  const currentUser = getUserFromToken(req);
+  if (!currentUser) {
+    return NextResponse.json({ error: 'Non authentifié' }, { status: 401 });
+  }
+  const allowedRoles = [
+    'SUPER_ADMIN', 'ADMIN_SYSTEM', 'ADMIN', 'DG', 'PDG',
+    'CHEF_COMMERCIAL', 'COMMERCIAL',
+  ];
+  if (!allowedRoles.includes(currentUser.profil)) {
+    return NextResponse.json(
+      { error: 'Ce profil ne peut pas importer des réservations' },
+      { status: 403 }
+    );
+  }
+
+  let body: any;
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: 'Corps de requête invalide' }, { status: 400 });
+  }
 
   const {
     id_panneau,
@@ -29,13 +71,28 @@ export async function POST(req: NextRequest) {
   if (!date_debut || !date_fin) {
     return NextResponse.json({ error: 'Dates requises' }, { status: 400 });
   }
+  const debut = new Date(date_debut);
+  const fin = new Date(date_fin);
+  if (Number.isNaN(debut.getTime()) || Number.isNaN(fin.getTime()) || debut >= fin) {
+    return NextResponse.json(
+      { error: 'La date de début doit précéder la date de fin' },
+      { status: 400 }
+    );
+  }
   if (!id_client && !new_client) {
     return NextResponse.json({ error: 'Client requis' }, { status: 400 });
   }
-  if (!id_commercial) {
+  const commercialId = Number(id_commercial);
+  if (!Number.isSafeInteger(commercialId) || commercialId <= 0) {
     return NextResponse.json(
       { error: "Impossible d'identifier l'utilisateur connecté" },
       { status: 400 }
+    );
+  }
+  if (currentUser.profil === 'COMMERCIAL' && commercialId !== currentUser.userId) {
+    return NextResponse.json(
+      { error: 'Un commercial ne peut importer qu’en son nom' },
+      { status: 403 }
     );
   }
 
@@ -43,6 +100,29 @@ export async function POST(req: NextRequest) {
 
   try {
     await connection.beginTransaction();
+
+    if (
+      currentUser.profil === 'CHEF_COMMERCIAL' &&
+      commercialId !== currentUser.userId
+    ) {
+      const [teamRows]: any = await connection.query(
+        `SELECT u.id_user
+         FROM user u
+         INNER JOIN profil p ON p.id_profil = u.id_profil
+         WHERE u.id_manager = ? AND p.code = 'COMMERCIAL' AND u.actif = 1`,
+        [currentUser.userId]
+      );
+      const belongsToTeam = teamRows.some(
+        (row: any) => Number(row.id_user) === commercialId
+      );
+      if (!belongsToTeam) {
+        await connection.rollback();
+        return NextResponse.json(
+          { error: 'Vous ne pouvez importer que pour un commercial de votre équipe' },
+          { status: 403 }
+        );
+      }
+    }
 
     // ============================================
     // 1️⃣ CLIENT (créé une seule fois si nouveau)
@@ -127,10 +207,10 @@ export async function POST(req: NextRequest) {
         )`,
         [
           clientId,
-          id_commercial,
-          id_commercial,
-          id_commercial,
-          id_commercial,
+          commercialId,
+          commercialId,
+          commercialId,
+          commercialId,
           numeroCommande,
           date_debut,
           date_fin,
@@ -164,7 +244,7 @@ export async function POST(req: NextRequest) {
       total: createdReservations.length,
       reservations: createdReservations,
       id_client: clientId,
-      id_commercial,
+      id_commercial: commercialId,
     });
 
   } catch (error: any) {
@@ -178,3 +258,5 @@ export async function POST(req: NextRequest) {
     connection.release();
   }
 }
+
+export const POST = withGdpAudit(gdpAuditInternal_POST);

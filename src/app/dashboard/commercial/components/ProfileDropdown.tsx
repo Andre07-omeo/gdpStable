@@ -107,12 +107,7 @@ export function ProfileDropdown({
         {/* Avatar */}
         <button
           onClick={() => setOpen((o) => !o)}
-          className="
-            flex items-center gap-2 px-2 py-1.5 rounded-xl
-            bg-white/5 hover:bg-white/10
-            border border-white/10
-            transition group
-          "
+          className="flex items-center gap-2 px-2 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 transition group"
           title="Mon compte"
         >
           <div className="w-8 h-8 rounded-full bg-amber-500/30 flex items-center justify-center border border-amber-400 shadow-lg shadow-amber-500/20">
@@ -132,13 +127,7 @@ export function ProfileDropdown({
         {/* Menu déroulant */}
         {open && (
           <div
-            className="
-              absolute right-0 top-full mt-2
-              w-72 bg-white rounded-2xl shadow-2xl
-              border border-gray-200 overflow-hidden
-              z-[100]
-              flex flex-col
-            "
+            className="absolute right-0 top-full mt-2 w-72 bg-white rounded-2xl shadow-2xl border border-gray-200 overflow-hidden z-[100] flex flex-col"
             style={{
               maxHeight: 'calc(100vh - 100px)',
             }}
@@ -168,12 +157,7 @@ export function ProfileDropdown({
 
             {/* Corps DÉFILABLE */}
             <div
-              className="
-                p-2
-                overflow-y-auto
-                flex-1
-                profile-dropdown-scroll
-              "
+              className="p-2 overflow-y-auto flex-1 profile-dropdown-scroll"
               style={{
                 WebkitOverflowScrolling: 'touch',
               }}

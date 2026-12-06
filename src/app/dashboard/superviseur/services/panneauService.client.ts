@@ -1,4 +1,6 @@
 'use client';
+import { gdpFastRead } from '@/lib/gdpFastRead';
+
 
 // src/app/dashboard/superviseur/services/panneauService.client.tsimport { Panneau, ReservationWithDetails } from '../types/panneau.types';
 
@@ -8,7 +10,7 @@ export class PanneauServiceClient {
   // Récupérer tous les panneaux
   static async getAllPanneaux(): Promise<Panneau[]> {
     try {
-      const res = await fetch('/api/map-panneaux');
+      const res = await gdpFastRead('/api/map-panneaux');
       if (!res.ok) {
         throw new Error('Erreur lors du chargement des panneaux');
       }

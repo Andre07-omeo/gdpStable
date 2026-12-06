@@ -1,5 +1,7 @@
 ﻿// src/app/dashboard/admin/users/services/userService.ts
 'use server';
+import { requireGdpUserAdministrator } from '@/lib/gdpServerSecurity';
+
 
 import { prisma } from '@/lib/db';
 import bcrypt from 'bcryptjs';
@@ -118,6 +120,9 @@ function formatUser(user: any): User {
 // LECTURE
 // ============================================
 export async function getAllUsers(filters?: UserFilters): Promise<User[]> {
+    // GDP_V124_AUTHENTICATED_ACTOR
+    await requireGdpUserAdministrator();
+
   try {
     const where: any = {};
 
@@ -149,6 +154,9 @@ export async function getAllUsers(filters?: UserFilters): Promise<User[]> {
 }
 
 export async function getUserById(id: number): Promise<User | null> {
+    // GDP_V124_AUTHENTICATED_ACTOR
+    await requireGdpUserAdministrator();
+
   try {
     const user = await prisma.user.findUnique({
       where: { id_user: id },
@@ -169,6 +177,12 @@ export async function createUser(
   data: CreateUserDTO,
   actorId?: number // ✅ Pour la sécurité
 ): Promise<User> {
+    // GDP_V124_AUTHENTICATED_ACTOR
+    const gdpAuthenticatedActor =
+        await requireGdpUserAdministrator();
+
+    actorId = gdpAuthenticatedActor.id;
+
   try {
     if (!data.email) throw new Error('L\'email est requis');
     if (!data.password) throw new Error('Le mot de passe est requis');
@@ -222,7 +236,29 @@ export async function createUser(
     `;
 
     const created = await prisma.$queryRaw<any[]>`
-      SELECT u.*, p.code as profil_code, p.libelle as profil_libelle
+      SELECT
+        u.id_user,
+        u.id_profil,
+        u.id_manager,
+        u.nom,
+        u.prenom,
+        u.email,
+        u.telephone,
+        u.fonction,
+        u.adresse,
+        u.code_postal,
+        u.ville_nom,
+        u.departement,
+        u.sexe,
+        u.zone_travail,
+        u.zone_niveau,
+        u.province_id,
+        u.ville_id,
+        u.commune_id,
+        u.actif,
+        u.derniere_connexion,
+        u.created_at,
+        u.updated_at, p.code as profil_code, p.libelle as profil_libelle
       FROM user u
       LEFT JOIN profil p ON u.id_profil = p.id_profil
       WHERE u.email = ${normalizedEmail}
@@ -244,6 +280,12 @@ export async function updateUser(
   data: UpdateUserDTO,
   actorId?: number
 ): Promise<User> {
+    // GDP_V124_AUTHENTICATED_ACTOR
+    const gdpAuthenticatedActor =
+        await requireGdpUserAdministrator();
+
+    actorId = gdpAuthenticatedActor.id;
+
   try {
     // 🔒 Vérifier les permissions
     if (actorId) {
@@ -300,6 +342,12 @@ export async function updateUser(
 // SUPPRESSION
 // ============================================
 export async function deleteUser(id: number, actorId?: number): Promise<void> {
+    // GDP_V124_AUTHENTICATED_ACTOR
+    const gdpAuthenticatedActor =
+        await requireGdpUserAdministrator();
+
+    actorId = gdpAuthenticatedActor.id;
+
   try {
     if (actorId) {
       await assertCanModifyUser(actorId, id, 'delete');
@@ -323,6 +371,12 @@ export async function toggleUserStatus(
   actif: boolean,
   actorId?: number
 ): Promise<User> {
+    // GDP_V124_AUTHENTICATED_ACTOR
+    const gdpAuthenticatedActor =
+        await requireGdpUserAdministrator();
+
+    actorId = gdpAuthenticatedActor.id;
+
   if (actorId) {
     await assertCanModifyUser(actorId, id, 'toggle');
   }

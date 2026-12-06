@@ -1,9 +1,12 @@
+
+import { getGdpSharedPool } from '@/lib/gdpSharedPool';
+import { withGdpAudit } from "@/lib/gdpAudit";
 // src/app/api/facture/totaux-devise/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import mysql from 'mysql2/promise';
 export const dynamic = 'force-dynamic';
 
-const pool = mysql.createPool({
+const pool = getGdpSharedPool({
   host: process.env.MYSQL_HOST || 'localhost',
   user: process.env.MYSQL_USER || 'root',
   password: process.env.MYSQL_PASSWORD || '',
@@ -16,7 +19,7 @@ const pool = mysql.createPool({
 // ============================================
 // GET - Totaux par devise
 // ============================================
-export async function GET(request: NextRequest) {
+ async function gdpAuditInternal_GET(request: NextRequest) {
   const connection = await pool.getConnection();
   try {
     const { searchParams } = new URL(request.url);
@@ -133,3 +136,5 @@ export async function GET(request: NextRequest) {
     );
   }
 }
+
+export const GET = withGdpAudit(gdpAuditInternal_GET);

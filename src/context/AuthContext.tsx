@@ -1,4 +1,12 @@
 'use client';
+import { gdpSetPanelScope, gdpClearPanelSnapshots } from '@/lib/gdpPanelSnapshots';
+
+import { gdpReadSession, gdpInvalidateSessionRead } from '@/lib/gdpSessionRead';
+
+import { gdpBeginSessionChange, gdpEndSessionChange } from '@/lib/gdpFastRead';
+
+import { gdpInvalidateCache } from '@/lib/gdpGlobalCache';
+
 
 // src/context/AuthContext.tsx
 import {
@@ -180,22 +188,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const restoreSession = async () => {
       // 1. Affichage immédiat depuis localStorage (évite un flash)
-      const cached = loadUserFromStorage();
-      if (cached) {
-        setUser(cached);
-      }
+      // Une session locale ne constitue pas une authentification.
 
       // 2. Vérification serveur en arrière-plan
       try {
-        const res = await fetch('/api/auth/me', {
-          credentials: 'include',
-          cache: 'no-store',
-        });
+        const res = await gdpReadSession();
 
         if (cancelled) return;
 
         if (!res.ok) {
           // 401 → nettoyage propre
+          gdpSetPanelScope(null);
           setUser(null);
           clearUserStorage();
           return;
@@ -206,21 +209,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
         if (rawUser && (rawUser.id || rawUser.id_user || rawUser.email)) {
           const normalized = normalizeUser(rawUser);
+          gdpSetPanelScope(normalized);
           setUser(normalized);
           saveUserToStorage(normalized);
           console.log('✅ Session restaurée :', normalized.email);
         } else {
           console.warn('⚠️ Réponse /api/auth/me inattendue:', data);
+          gdpSetPanelScope(null);
           setUser(null);
           clearUserStorage();
         }
       } catch (err) {
         if (cancelled) return;
         console.error('❌ Erreur restauration session:', err);
-        // On garde le cache localStorage si présent — évite un faux logout
-        if (!cached) {
+        // Une erreur reseau ne valide pas une session locale.
+        gdpSetPanelScope(null);
           setUser(null);
-        }
+        clearUserStorage();
       } finally {
         if (!cancelled) setIsLoading(false);
       }
@@ -238,6 +243,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // --------------------------------------------
   const login = useCallback(
     async (email: string, password: string) => {
+    gdpInvalidateSessionRead();
+    gdpBeginSessionChange();
+    void gdpClearPanelSnapshots();
+    try {
+
       try {
         const res = await fetch('/api/auth/login', {
           method: 'POST',
@@ -259,6 +269,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
         if (rawUser && (rawUser.id || rawUser.id_user || rawUser.email)) {
           const normalized = normalizeUser(rawUser);
+          gdpSetPanelScope(normalized);
           setUser(normalized);
           saveUserToStorage(normalized);
           console.log('✅ Connexion réussie :', normalized.email);
@@ -274,7 +285,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         console.error('❌ Erreur login:', err);
         return { success: false, message: 'Erreur technique' };
       }
-    },
+    
+    } finally {
+      gdpInvalidateSessionRead();
+      gdpEndSessionChange();
+    }
+},
     [router, saveUserToStorage]
   );
 
@@ -282,6 +298,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Logout
   // --------------------------------------------
   const logout = useCallback(async () => {
+    gdpInvalidateSessionRead();
+    gdpBeginSessionChange();
+    void gdpClearPanelSnapshots();
+    try {
+
+    await gdpInvalidateCache();
+
     try {
       await fetch('/api/auth/logout', {
         method: 'POST',
@@ -290,24 +313,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch (err) {
       console.error('❌ Erreur logout API:', err);
     } finally {
-      setUser(null);
+      gdpSetPanelScope(null);
+          setUser(null);
       clearUserStorage();
       router.push('/login');
     }
-  }, [router, clearUserStorage]);
+  
+    } finally {
+      gdpInvalidateSessionRead();
+      gdpEndSessionChange();
+    }
+}, [router, clearUserStorage]);
 
   // --------------------------------------------
   // Refresh manuel
   // --------------------------------------------
   const refreshUser = useCallback(async () => {
     try {
-      const res = await fetch('/api/auth/me', {
-        credentials: 'include',
-        cache: 'no-store',
-      });
+      const res = await gdpReadSession(true);
 
       if (!res.ok) {
-        setUser(null);
+        gdpSetPanelScope(null);
+          setUser(null);
         clearUserStorage();
         return;
       }
@@ -317,7 +344,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       if (rawUser && (rawUser.id || rawUser.id_user || rawUser.email)) {
         const normalized = normalizeUser(rawUser);
-        setUser(normalized);
+        gdpSetPanelScope(normalized);
+          setUser(normalized);
         saveUserToStorage(normalized);
       }
     } catch (err) {

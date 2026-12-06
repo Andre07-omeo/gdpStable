@@ -1,10 +1,13 @@
+
+import { getGdpSharedPool } from '@/lib/gdpSharedPool';
+import { withGdpAudit } from "@/lib/gdpAudit";
 // src/app/api/superviseurs/reservations/en-cours/route.ts
 
 import { NextRequest, NextResponse } from 'next/server';
 import mysql from 'mysql2/promise';
 export const dynamic = 'force-dynamic';
 
-const pool = mysql.createPool({
+const pool = getGdpSharedPool({
   host: process.env.MYSQL_HOST || 'localhost',
   user: process.env.MYSQL_USER || 'root',
   password: process.env.MYSQL_PASSWORD || '',
@@ -14,7 +17,7 @@ const pool = mysql.createPool({
   queueLimit: 0
 });
 
-export async function GET(request: NextRequest) {
+ async function gdpAuditInternal_GET(request: NextRequest) {
   try {
     const searchParams = request.nextUrl.searchParams;
     const panneauId = searchParams.get('panneauId');
@@ -183,3 +186,5 @@ export async function GET(request: NextRequest) {
     );
   }
 }
+
+export const GET = withGdpAudit(gdpAuditInternal_GET);

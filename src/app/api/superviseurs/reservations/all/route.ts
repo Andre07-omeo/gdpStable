@@ -1,10 +1,13 @@
+
+import { getGdpSharedPool } from '@/lib/gdpSharedPool';
+import { withGdpAudit } from "@/lib/gdpAudit";
 // src/app/api/superviseurs/reservations/all/route.ts
 
 import { NextRequest, NextResponse } from 'next/server';
 import mysql from 'mysql2/promise';
 export const dynamic = 'force-dynamic';
 
-const pool = mysql.createPool({
+const pool = getGdpSharedPool({
   host: process.env.MYSQL_HOST || 'localhost',
   user: process.env.MYSQL_USER || 'root',
   password: process.env.MYSQL_PASSWORD || '',
@@ -15,7 +18,7 @@ const pool = mysql.createPool({
 });
 
 // ================= GET : toutes les réservations =================
-export async function GET(request: NextRequest) {
+ async function gdpAuditInternal_GET(request: NextRequest) {
   try {
     const searchParams = request.nextUrl.searchParams;
     const panneauId = searchParams.get('panneauId');   // optionnel
@@ -33,6 +36,7 @@ export async function GET(request: NextRequest) {
         r.date_creation AS dateCreation,
         r.date_expiration,
         r.photoCampagneUrl,
+        r.videoCampagneUrl,
         r.photo_latitude,
         r.photo_longitude,
         r.date_upload_photo,
@@ -87,9 +91,7 @@ export async function GET(request: NextRequest) {
 
     query += ' ORDER BY r.date_creation DESC, lr.id_ligne ASC';
 
-    const connection = await pool.getConnection();
-    const [rows] = await connection.query(query, params);
-    connection.release();
+    const [rows] = await pool.query(query, params);
 
     // ✅ Calcul des champs "expiré" + "statut_display" pour le frontend
     const now = new Date();
@@ -126,3 +128,5 @@ export async function GET(request: NextRequest) {
     );
   }
 }
+
+export const GET = withGdpAudit(gdpAuditInternal_GET);

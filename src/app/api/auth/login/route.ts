@@ -1,15 +1,34 @@
+import { reserveLoginAttempt, clearLoginAttempts } from '@/lib/gdpLoginProtection';
+// GDP_LOGIN_PROTECTION_V1
+import { withGdpAudit } from "@/lib/gdpAudit";
 ﻿// src/app/api/auth/login/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { query } from '@/lib/db';
+import { getJwtSecret } from '@/lib/jwt-secret';
 export const dynamic = 'force-dynamic';
 
-export async function POST(request: NextRequest) {
+ async function gdpAuditInternal_POST(request: NextRequest) {
   try {
+    const jwtSecret = getJwtSecret();
+    if (!jwtSecret) {
+      return NextResponse.json(
+        { message: 'La configuration de sécurité du serveur est incomplète' },
+        { status: 503 }
+      );
+    }
+
     const { email, password } = await request.json();
 
-    if (!email || !password) {
+    if (
+      typeof email !== 'string' ||
+      typeof password !== 'string' ||
+      !email.trim() ||
+      !password ||
+      email.length > 254 ||
+      Buffer.byteLength(password, 'utf8') > 1024
+    ) {
       return NextResponse.json(
         { message: 'Email et mot de passe requis' },
         { status: 400 }
@@ -17,6 +36,25 @@ export async function POST(request: NextRequest) {
     }
 
     const normalizedEmail = email.toLowerCase().trim();
+
+    const loginAttempt =
+      reserveLoginAttempt(normalizedEmail);
+
+    if (!loginAttempt.allowed) {
+
+      return NextResponse.json(
+        {
+          message: 'Trop de tentatives. Reessayez dans quelques minutes.'
+        },
+        {
+          status: 429,
+          headers: {
+            'Retry-After': String(loginAttempt.retryAfter),
+            'Cache-Control': 'no-store'
+          }
+        }
+      );
+    }
 
     // ✅ Récupérer l'utilisateur
     const users = await query(
@@ -74,7 +112,7 @@ export async function POST(request: NextRequest) {
         nom: user.nom,
         prenom: user.prenom,
       },
-      process.env.JWT_SECRET || 'default_secret',
+      jwtSecret,
       { expiresIn: '7d' }
     );
 
@@ -109,6 +147,8 @@ export async function POST(request: NextRequest) {
       path: '/',
     });
 
+    clearLoginAttempts(normalizedEmail);
+
     return response;
   } catch (error) {
     console.error('❌ Erreur login:', error);
@@ -118,3 +158,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withGdpAudit(gdpAuditInternal_POST);

@@ -1,15 +1,16 @@
+import { withGdpAudit } from "@/lib/gdpAudit";
 // src/app/api/admin-system/server-access/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { checkAdminAccess } from '@/lib/auth/checkAdminAccess';
+import { checkGdpAdminAccess } from '@/lib/gdpServerSecurity';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
 // ✅ GET : liste des accès (ADMIN + SUPER_ADMIN)
-export async function GET(req: NextRequest) {
+ async function gdpAuditInternal_GET(req: NextRequest) {
   try {
-    const auth = checkAdminAccess(req);
+    const auth = await checkGdpAdminAccess(req);
     if (!auth.ok) {
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
@@ -37,9 +38,9 @@ export async function GET(req: NextRequest) {
 }
 
 // ✅ POST : Ajouter un accès (ADMIN + SUPER_ADMIN)
-export async function POST(req: NextRequest) {
+ async function gdpAuditInternal_POST(req: NextRequest) {
   try {
-    const auth = checkAdminAccess(req);
+    const auth = await checkGdpAdminAccess(req);
     if (!auth.ok) {
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
@@ -63,3 +64,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: String(error) }, { status: 500 });
   }
 }
+
+export const GET = withGdpAudit(gdpAuditInternal_GET);
+export const POST = withGdpAudit(gdpAuditInternal_POST);

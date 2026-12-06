@@ -1,12 +1,18 @@
+
+import { getGdpSharedPool } from '@/lib/gdpSharedPool';
+import { notifyReservationEvent } from '@/lib/notifications/reservationEvents';
+import { withGdpAudit } from "@/lib/gdpAudit";
 // src/app/api/commercials/reservations-manage/route.ts
 
 import { NextRequest, NextResponse } from 'next/server';
 import mysql from 'mysql2/promise';
 import jwt from 'jsonwebtoken';
+import { normalizeRole } from '@/lib/userRoles';
+import { getJwtSecret } from '@/lib/jwt-secret';
 
 export const dynamic = 'force-dynamic';
 
-const pool = mysql.createPool({
+const pool = getGdpSharedPool({
   host: process.env.MYSQL_HOST || 'localhost',
   user: process.env.MYSQL_USER || 'root',
   password: process.env.MYSQL_PASSWORD || '',
@@ -25,6 +31,9 @@ function getUserFromToken(request: NextRequest): {
   id_profil: number;
 } | null {
   try {
+    const jwtSecret = getJwtSecret();
+    if (!jwtSecret) return null;
+
     const token =
       request.cookies.get('auth_token')?.value ||
       request.headers.get('Authorization')?.replace('Bearer ', '');
@@ -32,12 +41,12 @@ function getUserFromToken(request: NextRequest): {
 
     const decoded = jwt.verify(
       token,
-      process.env.JWT_SECRET || 'votre_secret'
+      jwtSecret
     ) as any;
 
     return {
-      userId: decoded.userId || decoded.id,
-      profil: decoded.profil,
+      userId: decoded.userId || decoded.id_user || decoded.id,
+      profil: normalizeRole(decoded.profil) || '',
       id_profil: decoded.id_profil,
     };
   } catch {
@@ -45,10 +54,23 @@ function getUserFromToken(request: NextRequest): {
   }
 }
 
+function toDateOnly(value: unknown): string | null {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    return value.toISOString().slice(0, 10);
+  }
+  if (typeof value !== 'string') return null;
+  const match = value.trim().match(/^(\d{4}-\d{2}-\d{2})(?:[T ].*)?$/);
+  if (!match) return null;
+  const date = new Date(`${match[1]}T00:00:00.000Z`);
+  return Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== match[1]
+    ? null
+    : match[1];
+}
+
 // ============================================
 // GET : LISTER LES RÉSERVATIONS
 // ============================================
-export async function GET(request: NextRequest) {
+ async function gdpAuditInternal_GET(request: NextRequest) {
   try {
     const currentUser = getUserFromToken(request);
 
@@ -185,7 +207,7 @@ export async function GET(request: NextRequest) {
 // ============================================
 // PUT : METTRE À JOUR UNE RÉSERVATION
 // ============================================
-export async function PUT(request: NextRequest) {
+ async function gdpAuditInternal_PUT(request: NextRequest) {
   const connection = await pool.getConnection();
 
   try {
@@ -205,7 +227,8 @@ export async function PUT(request: NextRequest) {
     const body = await request.json();
     const { id_reservation, action, motif_annulation, nouvelle_date_debut, nouvelle_date_fin } = body;
 
-    if (!id_reservation || !action) {
+    const reservationId = Number(id_reservation);
+    if (!Number.isSafeInteger(reservationId) || reservationId <= 0 || !action) {
       await connection.rollback();
       connection.release();
       return NextResponse.json(
@@ -220,7 +243,7 @@ export async function PUT(request: NextRequest) {
        FROM reservation r
        INNER JOIN ligne_reservation lr ON r.id_reservation = lr.id_reservation
        WHERE r.id_reservation = ?`,
-      [id_reservation]
+      [reservationId]
     );
 
     if ((reservationCheck as any[]).length === 0) {
@@ -235,19 +258,44 @@ export async function PUT(request: NextRequest) {
     const reservation = (reservationCheck as any[])[0];
 
     // ✅ Vérifier les permissions
-    const canModify =
-      currentUser.profil === 'SUPER_ADMIN' ||
-      currentUser.profil === 'ADMIN_SYSTEM' ||
-      currentUser.profil === 'DG' ||
-      currentUser.profil === 'PDG' ||
-      currentUser.profil === 'CHEF_COMMERCIAL' ||
-      reservation.id_commercial === currentUser.userId;
+    const elevatedRoles = ['SUPER_ADMIN', 'ADMIN_SYSTEM', 'DG', 'PDG'];
+    const canManageAll = elevatedRoles.includes(currentUser.profil);
+    const isOwner = Number(reservation.id_commercial) === Number(currentUser.userId);
+    let isInManagedTeam = false;
+    if (currentUser.profil === 'CHEF_COMMERCIAL') {
+      const [teamRows] = await connection.query(
+        `SELECT u.id_user
+         FROM user u
+         INNER JOIN profil p ON p.id_profil = u.id_profil
+         WHERE u.id_manager = ? AND p.code = 'COMMERCIAL' AND u.actif = 1`,
+        [currentUser.userId]
+      );
+      isInManagedTeam = (teamRows as any[]).some(
+        (row) => Number(row.id_user) === Number(reservation.id_commercial)
+      );
+    }
 
-    if (!canModify) {
+    if (!['annuler', 'modifier_dates', 'valider'].includes(action)) {
       await connection.rollback();
       connection.release();
       return NextResponse.json(
-        { success: false, error: 'Permissions insuffisantes' },
+        { success: false, error: 'Action de réservation inconnue' },
+        { status: 400 }
+      );
+    }
+
+    const canApprove =
+      canManageAll ||
+      (currentUser.profil === 'CHEF_COMMERCIAL' && (isOwner || isInManagedTeam));
+    const canEditThisReservation = canManageAll || isOwner || isInManagedTeam;
+    const allowedForAction =
+      action === 'valider' ? canApprove : canEditThisReservation;
+
+    if (!allowedForAction) {
+      await connection.rollback();
+      connection.release();
+      return NextResponse.json(
+        { success: false, error: 'Vous ne disposez pas des droits nécessaires pour cette action' },
         { status: 403 }
       );
     }
@@ -256,15 +304,15 @@ export async function PUT(request: NextRequest) {
     if (action === 'annuler') {
       await connection.query(
         `UPDATE reservation SET statut = 'Annulée', notes = CONCAT(IFNULL(notes, ''), '\n[ANNULÉE] ', ?) WHERE id_reservation = ?`,
-        [motif_annulation || 'Annulée par l\'utilisateur', id_reservation]
+        [motif_annulation || 'Annulée par l\'utilisateur', reservationId]
       );
 
       await connection.query(
         `UPDATE ligne_reservation SET statut_diffusion = 'Annulée' WHERE id_reservation = ?`,
-        [id_reservation]
+        [reservationId]
       );
 
-      console.log(`✅ Réservation ${id_reservation} annulée`);
+      console.log(`✅ Réservation ${reservationId} annulée`);
     } else if (action === 'modifier_dates') {
       if (!nouvelle_date_debut || !nouvelle_date_fin) {
         await connection.rollback();
@@ -275,29 +323,78 @@ export async function PUT(request: NextRequest) {
         );
       }
 
+      const dateDebut = toDateOnly(nouvelle_date_debut);
+      const dateFin = toDateOnly(nouvelle_date_fin);
+      if (!dateDebut || !dateFin || dateDebut >= dateFin) {
+        await connection.rollback();
+        connection.release();
+        return NextResponse.json(
+          { success: false, error: 'Les dates sont invalides : le début doit précéder la fin' },
+          { status: 400 }
+        );
+      }
+
+      const [overlaps] = await connection.query(
+        `SELECT lr.id_ligne
+         FROM ligne_reservation lr
+         WHERE lr.id_reservation != ?
+           AND lr.id_face IN (
+             SELECT id_face FROM ligne_reservation WHERE id_reservation = ?
+           )
+           AND lr.statut_diffusion IN ('En attente', 'Validée', 'ACTIVE', 'Confirmée')
+           AND lr.date_debut <= ?
+           AND lr.date_fin >= ?
+         LIMIT 1`,
+        [reservationId, reservationId, dateFin, dateDebut]
+      );
+      if ((overlaps as any[]).length > 0) {
+        await connection.rollback();
+        connection.release();
+        return NextResponse.json(
+          { success: false, error: 'Ces dates chevauchent une autre réservation sur la même face' },
+          { status: 409 }
+        );
+      }
+
       await connection.query(
-        `UPDATE reservation SET date_debut_campagne = ?, date_fin_campagne = ? WHERE id_reservation = ?`,
-        [nouvelle_date_debut, nouvelle_date_fin, id_reservation]
+        `UPDATE reservation
+         SET date_debut_campagne = ?, date_fin_campagne = ?, updated_at = NOW()
+         WHERE id_reservation = ?`,
+        [dateDebut, dateFin, reservationId]
       );
 
       await connection.query(
-        `UPDATE ligne_reservation SET date_debut = ?, date_fin = ? WHERE id_reservation = ?`,
-        [nouvelle_date_debut, nouvelle_date_fin, id_reservation]
+        `UPDATE ligne_reservation
+         SET date_debut = ?, date_fin = ?, updated_at = NOW()
+         WHERE id_reservation = ?`,
+        [dateDebut, dateFin, reservationId]
       );
 
-      console.log(`✅ Dates modifiées pour ${id_reservation}`);
+      console.log(`✅ Dates modifiées pour ${reservationId}`);
     } else if (action === 'valider') {
       await connection.query(
         `UPDATE reservation SET statut = 'ACTIVE', est_verrouille = 1, date_verrouillage = NOW() WHERE id_reservation = ?`,
-        [id_reservation]
+        [reservationId]
       );
 
       await connection.query(
         `UPDATE ligne_reservation SET statut_diffusion = 'ACTIVE' WHERE id_reservation = ?`,
-        [id_reservation]
+        [reservationId]
       );
 
-      console.log(`✅ Réservation ${id_reservation} validée`);
+      console.log(`✅ Réservation ${reservationId} validée`);
+    }
+
+    if (action === 'modifier_dates' || action === 'annuler') {
+
+      await notifyReservationEvent(
+        connection,
+        reservationId,
+        currentUser.userId,
+        action === 'annuler' ? 'cancelled' : 'modified',
+        Number(reservation.id_commercial),
+        Number(reservation.id_client)
+      );
     }
 
     await connection.commit();
@@ -321,7 +418,7 @@ export async function PUT(request: NextRequest) {
 // ============================================
 // DELETE : SUPPRIMER UNE RÉSERVATION
 // ============================================
-export async function DELETE(request: NextRequest) {
+ async function gdpAuditInternal_DELETE(request: NextRequest) {
   const connection = await pool.getConnection();
 
   try {
@@ -350,22 +447,122 @@ export async function DELETE(request: NextRequest) {
       );
     }
 
-    // ✅ Seuls admin/DG/PDG peuvent supprimer
-    if (
-      currentUser.profil !== 'SUPER_ADMIN' &&
-      currentUser.profil !== 'ADMIN_SYSTEM' &&
-      currentUser.profil !== 'DG' &&
-      currentUser.profil !== 'PDG'
-    ) {
+    // GDP - Protection suppression reservation.
+
+    const reject = async (
+      error: string,
+      status: number
+    ) => {
+
       await connection.rollback();
       connection.release();
+
       return NextResponse.json(
-        { success: false, error: 'Seuls les administrateurs peuvent supprimer' },
-        { status: 403 }
+        { success: false, error },
+        { status }
+      );
+    };
+
+    const reservationId = Number(id_reservation);
+
+    if (!Number.isSafeInteger(reservationId) || reservationId <= 0) {
+      return reject('Identifiant invalide', 400);
+    }
+
+    const [actorRows] = await connection.query(
+      'SELECT p.code FROM user u JOIN profil p ON p.id_profil = u.id_profil WHERE u.id_user = ? AND u.actif = 1',
+      [currentUser.userId]
+    );
+
+    const actor = (actorRows as any[])[0];
+
+    if (!actor || actor.code !== currentUser.profil) {
+      return reject('Acces refuse', 403);
+    }
+
+    const [rows] = await connection.query(
+      `SELECT id_reservation, id_commercial, photoCampagneUrl
+        FROM reservation
+        WHERE id_reservation = ?
+        FOR UPDATE`,
+      [reservationId]
+    );
+
+    const reservation = (rows as any[])[0];
+
+    if (!reservation) {
+      return reject('Reservation introuvable', 404);
+    }
+
+    const elevated = [
+      'SUPER_ADMIN', 'ADMIN_SYSTEM', 'DG', 'PDG'
+    ].includes(currentUser.profil);
+
+    const isOwner =
+      Number(reservation.id_commercial) ===
+      Number(currentUser.userId);
+
+    let managed = false;
+
+    if (currentUser.profil === 'CHEF_COMMERCIAL') {
+
+      const [team] = await connection.query(
+        `SELECT u.id_user
+          FROM user u
+          JOIN profil p ON p.id_profil = u.id_profil
+          WHERE u.id_user = ?
+          AND u.id_manager = ?
+          AND u.actif = 1
+          AND p.code = 'COMMERCIAL'`,
+        [reservation.id_commercial, currentUser.userId]
+      );
+
+      managed = (team as any[]).length > 0;
+    }
+
+    const allowed =
+      elevated ||
+      (
+        ['COMMERCIAL', 'CHEF_COMMERCIAL'].includes(
+          currentUser.profil
+        ) &&
+        (isOwner || managed)
+      );
+
+    if (!allowed) {
+      return reject('Suppression non autorisee', 403);
+    }
+
+    if (
+      String(reservation.photoCampagneUrl || '').trim()
+    ) {
+      return reject(
+        'Suppression impossible : cette reservation possede une photo ou une video.',
+        409
+      );
+    }
+
+    const [invoices] = await connection.query(
+      'SELECT id_facture FROM facture_ligne WHERE id_reservation = ? LIMIT 1 FOR UPDATE',
+      [reservationId]
+    );
+
+    if ((invoices as any[]).length) {
+
+      return reject(
+        'Suppression impossible : reservation deja facturee.',
+        409
       );
     }
 
     // ✅ Supprimer la ligne puis la réservation
+    await notifyReservationEvent(
+      connection,
+      Number(id_reservation),
+      currentUser.userId,
+      'deleted'
+    );
+
     await connection.query(
       `DELETE FROM ligne_reservation WHERE id_reservation = ?`,
       [id_reservation]
@@ -395,3 +592,7 @@ export async function DELETE(request: NextRequest) {
     );
   }
 }
+
+export const GET = withGdpAudit(gdpAuditInternal_GET);
+export const PUT = withGdpAudit(gdpAuditInternal_PUT);
+export const DELETE = withGdpAudit(gdpAuditInternal_DELETE);

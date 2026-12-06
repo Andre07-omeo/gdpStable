@@ -6,6 +6,7 @@ import {
   MapPin, Building2, Briefcase, Crown, Lock, ShieldAlert,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
+import { useState, useEffect } from 'react';
 import { User, isFounder, canPerformAction } from '../types/user.types';
 
 interface UsersListProps {
@@ -24,7 +25,7 @@ interface UsersListProps {
 
 // ✅ Grille 4 colonnes : 1 → 2 → 3 → 4 selon la largeur
 const GRID_CLASSES =
-  'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3';
+  "grid w-full min-w-0 grid-cols-1 min-[480px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 min-[1536px]:grid-cols-6 min-[2560px]:grid-cols-8 gap-2 sm:gap-3";
 
 export function UsersList({
   users,
@@ -34,6 +35,193 @@ export function UsersList({
   loading = false,
   currentUser,
 }: UsersListProps) {
+
+  // GDP_ADMIN_PRESENCE_V91
+
+  const [gdpPresence, setGdpPresence] = useState<
+    Record<string, {
+      en_ligne: number | boolean;
+      derniere_connexion: string | null;
+      derniere_activite: string | null;
+      derniere_interaction: string | null;
+      dernier_evenement?: string | null;
+      dernier_evenement_libelle?: string;
+      interaction_active: boolean;
+    }>
+  >({});
+
+  const [gdpPresenceReady, setGdpPresenceReady] =
+    useState(false);
+
+  // GDP_ADMIN_PRESENCE_V96
+
+  const [gdpPresenceError,setGdpPresenceError] =
+    useState<string | null>(null);
+
+  const canReadPresence =
+    ['ADMIN','SUPER_ADMIN'].includes(
+      String(currentUser?.profil || '')
+        .trim()
+        .toUpperCase()
+    );
+
+  useEffect(() => {
+
+    if (!canReadPresence) {
+
+      setGdpPresence({});
+      setGdpPresenceReady(false);
+
+      return;
+    }
+
+    let disposed = false;
+    let running = false;
+
+    const controller = new AbortController();
+
+    const loadPresence = async () => {
+
+      if (
+        disposed ||
+        running ||
+        document.visibilityState === 'hidden'
+      ) return;
+
+      running = true;
+
+      try {
+
+        const response = await fetch(
+          '/api/admin/users?mode=presence',
+          {
+            method: 'GET',
+            credentials: 'same-origin',
+            cache: 'no-store',
+            signal: controller.signal
+          }
+        );
+
+        if (!response.ok) {
+
+          throw new Error(
+        'HTTP ' + response.status
+    );
+        }
+
+        const data = await response.json();
+
+        if (!Array.isArray(data.agents)) {
+
+          throw new Error(
+            'Format presence invalide'
+          );
+        }
+
+        const next: Record<string, {
+          en_ligne: number | boolean;
+          derniere_connexion: string | null;
+          derniere_activite: string | null;
+      derniere_interaction: string | null;
+      dernier_evenement?: string | null;
+      dernier_evenement_libelle?: string;
+      interaction_active: boolean;
+        }> = {};
+
+        for (const agent of data.agents) {
+
+          next[String(agent.id)] = {
+
+            en_ligne:
+              agent.en_ligne === true ||
+              Number(agent.en_ligne) === 1,
+
+            derniere_connexion:
+              agent.derniere_connexion || null,
+
+            derniere_activite:
+              agent.derniere_activite || null,
+
+            derniere_interaction:
+              agent.derniere_interaction || null,
+
+            dernier_evenement:
+              agent.dernier_evenement || null,
+
+            dernier_evenement_libelle:
+              agent.dernier_evenement_libelle,
+
+            interaction_active:
+              agent.interaction_active === true ||
+              Number(agent.interaction_active) === 1
+          };
+        }
+
+        if (!disposed) {
+
+          setGdpPresenceError(null);
+          setGdpPresence(next);
+          setGdpPresenceReady(true);
+        }
+
+      } catch(error) {
+
+        if (!disposed) {
+
+          setGdpPresenceError(
+            error instanceof Error
+              ? error.message
+              : 'Erreur reseau'
+          );
+
+          setGdpPresenceReady(false);
+        }
+
+      } finally {
+
+        running = false;
+      }
+    };
+
+    void loadPresence();
+
+    const timer = window.setInterval(
+      loadPresence,
+      5000
+    );
+
+    window.addEventListener(
+      'focus',
+      loadPresence
+    );
+
+    document.addEventListener(
+      'visibilitychange',
+      loadPresence
+    );
+
+    return () => {
+
+      disposed = true;
+
+      controller.abort();
+
+      window.clearInterval(timer);
+
+      window.removeEventListener(
+        'focus',
+        loadPresence
+      );
+
+      document.removeEventListener(
+        'visibilitychange',
+        loadPresence
+      );
+    };
+
+  }, [canReadPresence]);
+
+
   if (loading) {
     return (
       <div className={GRID_CLASSES}>
@@ -105,8 +293,125 @@ export function UsersList({
 
   return (
     <div className={GRID_CLASSES}>
+      
+
+      {canReadPresence && (
+
+        <div className="col-span-full flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs">
+
+          <span className="font-semibold text-slate-700">
+
+            Présence des utilisateurs affichés
+
+          </span>
+
+          {gdpPresenceReady ? (
+
+            <>
+
+              <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-2 py-0.5 font-bold text-emerald-700">
+
+                <span className="w-2 h-2 rounded-full bg-emerald-500" />
+
+                {users.filter(u =>
+
+                  Number(u.actif) === 1 &&
+
+                  Number(
+                    gdpPresence[String(u.id_user)]?.en_ligne
+                  ) === 1
+
+                ).length} connectés
+
+              </span>
+
+              <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-2 py-0.5 font-bold text-slate-600">
+
+                <span className="w-2 h-2 rounded-full bg-slate-400" />
+
+                {users.filter(u =>
+
+                  Number(u.actif) === 1 &&
+
+                  !!gdpPresence[String(u.id_user)] &&
+
+                  Number(
+                    gdpPresence[String(u.id_user)].en_ligne
+                  ) === 0
+
+                ).length} hors ligne
+
+              </span>
+
+            </>
+
+          ) : (
+
+            <span className="text-amber-700" title={gdpPresenceError || undefined}> Présence indisponible {gdpPresenceError ? "(" + gdpPresenceError + ")" : ""} </span>
+
+          )}
+
+          <span className="ml-auto text-[10px] text-slate-400">
+
+            Actualisation : 5 s
+
+          </span>
+
+        </div>
+
+      )}
+
+
       {users.map((user, index) => {
         const targetIsFounder = isFounder(user);
+
+        const presence =
+          gdpPresence[String(user.id_user)];
+
+        const presenceKnown =
+          gdpPresenceReady && !!presence;
+
+        const accountEnabled =
+          user.actif === true ||
+          Number(user.actif) === 1;
+
+        const isOnline =
+          accountEnabled &&
+          presenceKnown &&
+          (
+            presence.en_ligne === true ||
+            Number(presence.en_ligne) === 1
+          );
+
+        const isReallyActive =
+          isOnline && !!presence?.interaction_active;
+
+        const presenceLabel =
+          !accountEnabled
+            ? 'Compte désactivé'
+            : !presenceKnown
+              ? 'Présence indisponible'
+              : isOnline
+                ? (isReallyActive ? 'En ligne' : 'Inactif')
+                : 'Hors ligne';
+
+        const presenceColor =
+          !accountEnabled
+            ? 'text-red-700 bg-red-50'
+            : isOnline
+              ? (isReallyActive
+          ? 'text-emerald-700 bg-emerald-50'
+          : 'text-amber-700 bg-amber-50')
+              : 'text-slate-500 bg-slate-100';
+
+        const presenceDot =
+          !accountEnabled
+            ? 'bg-red-500'
+            : isOnline
+              ? (isReallyActive
+          ? 'bg-emerald-500'
+          : 'bg-amber-500')
+              : 'bg-slate-400';
         const isSuperAdmin = user.profil === 'SUPER_ADMIN';
 
         const currentId = currentUser?.id_user ?? currentUser?.id;
@@ -174,6 +479,80 @@ export function UsersList({
                 </div>
               </div>
             </div>
+
+            
+
+            {/* PRESENCE EN TEMPS REEL */}
+
+            {canReadPresence && (
+
+              <div className={
+                'rounded-md px-2 py-1 mb-1 ' +
+                presenceColor
+              }>
+
+                <div className="flex items-center justify-between gap-1 flex-wrap">
+
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold">
+
+                    <span className="relative flex w-2 h-2 shrink-0">
+
+                      {isReallyActive && (
+
+                        <span className="absolute inline-flex h-full w-full animate-ping motion-reduce:animate-none rounded-full bg-emerald-400 opacity-75" />
+
+                      )}
+
+                      <span className={
+                        'relative inline-flex rounded-full w-2 h-2 ' +
+                        presenceDot
+                      } />
+
+                    </span>
+
+                    {presenceLabel}
+
+                  </span>
+
+                  {isReallyActive && (
+
+                    <span className="text-[10px] font-medium">
+
+                      Actif maintenant
+
+                    </span>
+
+                  )}
+
+                </div>
+
+                <div className="mt-0.5 flex flex-wrap items-center justify-between gap-x-1 gap-y-0.5 text-[10px] sm:text-[11px]">
+
+                  <span className="text-slate-500">
+
+                    {presence?.dernier_evenement_libelle || 'Dernier événement'}
+
+                  </span>
+
+                  <span className="font-semibold tabular-nums break-words">
+
+                    {presenceKnown
+
+                      ? (
+                          presence.dernier_evenement ||
+                          'Non enregistrée'
+                        )
+
+                      : '—'}
+
+                  </span>
+
+                </div>
+
+              </div>
+
+            )}
+
 
             {/* Infos */}
             <div className="space-y-1 text-[11px] text-gray-600 flex-1">

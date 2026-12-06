@@ -1,9 +1,14 @@
+
+import { getGdpSharedPool } from '@/lib/gdpSharedPool';
+import { withGdpAudit } from "@/lib/gdpAudit";
 // src/app/api/commercial/reservations/validate/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import mysql from 'mysql2/promise';
+import jwt from 'jsonwebtoken';
+import { getJwtSecret } from '@/lib/jwt-secret';
 export const dynamic = 'force-dynamic';
 
-const pool = mysql.createPool({
+const pool = getGdpSharedPool({
   host: process.env.MYSQL_HOST || 'localhost',
   user: process.env.MYSQL_USER || 'root',
   password: process.env.MYSQL_PASSWORD || '',
@@ -13,12 +18,36 @@ const pool = mysql.createPool({
   queueLimit: 0
 });
 
+function getAuthenticatedUserId(request: NextRequest): number | null {
+  const secret = getJwtSecret();
+  const token =
+    request.cookies.get('auth_token')?.value ||
+    request.headers.get('Authorization')?.replace(/^Bearer\s+/i, '');
+  if (!secret || !token) return null;
+
+  try {
+    const decoded = jwt.verify(token, secret) as any;
+    const userId = Number(decoded.userId ?? decoded.id_user ?? decoded.id);
+    return Number.isSafeInteger(userId) && userId > 0 ? userId : null;
+  } catch {
+    return null;
+  }
+}
+
 // POST: Valider une réservation
-export async function POST(request: NextRequest) {
+ async function gdpAuditInternal_POST(request: NextRequest) {
   let connection;
   try {
+    const currentUserId = getAuthenticatedUserId(request);
+    if (!currentUserId) {
+      return NextResponse.json(
+        { error: 'Non authentifié' },
+        { status: 401 }
+      );
+    }
+
     const body = await request.json();
-    const { id_reservation, id_chef_validation } = body;
+    const { id_reservation } = body;
 
     if (!id_reservation) {
       return NextResponse.json(
@@ -38,6 +67,7 @@ export async function POST(request: NextRequest) {
 
     if ((reservationCheck as any[]).length === 0) {
       await connection.rollback();
+      connection.release();
       return NextResponse.json(
         { error: 'Réservation non trouvée' },
         { status: 404 }
@@ -47,6 +77,7 @@ export async function POST(request: NextRequest) {
     const reservation = (reservationCheck as any[])[0];
     if (reservation.statut !== 'En attente') {
       await connection.rollback();
+      connection.release();
       return NextResponse.json(
         { error: 'Seules les réservations en attente peuvent être validées' },
         { status: 400 }
@@ -56,7 +87,7 @@ export async function POST(request: NextRequest) {
     // ✅ Mettre à jour le statut de la réservation
     await connection.query(
       `UPDATE reservation SET statut = 'Validée', id_chef_validation = ? WHERE id_reservation = ?`,
-      [id_chef_validation || null, id_reservation]
+      [currentUserId, id_reservation]
     );
 
     // ✅ Mettre à jour le statut des lignes
@@ -85,3 +116,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withGdpAudit(gdpAuditInternal_POST);

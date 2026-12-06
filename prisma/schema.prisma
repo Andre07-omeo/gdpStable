@@ -9,23 +9,24 @@ datasource db {
 
 model Pays {
   id_pays    Int        @id @default(autoincrement())
-  code       String     @unique @db.VarChar(10)
-  nom        String     @db.VarChar(100)
-  created_at DateTime   @default(now())
-  updated_at DateTime   @updatedAt
+  code       String     @unique @db.VarChar(50)
+  nom        String     @db.VarChar(255)
+  created_at DateTime   @default(now()) @db.DateTime(0)
+  updated_at DateTime   @default(now()) @updatedAt @db.DateTime(0)
   provinces  Province[]
 
   @@map("pays")
 }
 
 model Province {
-  id_province Int      @id @default(autoincrement())
+  id_province Int         @id @default(autoincrement())
   pays_id     Int
-  code        String   @unique @db.VarChar(10)
-  nom         String   @db.VarChar(100)
-  created_at  DateTime @default(now())
-  updated_at  DateTime @updatedAt
-  pays        Pays     @relation(fields: [pays_id], references: [id_pays])
+  code        String      @unique @db.VarChar(50)
+  nom         String      @db.VarChar(255)
+  created_at  DateTime    @default(now()) @db.DateTime(0)
+  updated_at  DateTime    @default(now()) @updatedAt @db.DateTime(0)
+  districts   districts[]
+  pays        Pays        @relation(fields: [pays_id], references: [id_pays], onUpdate: Restrict)
   users       User[]
   villes      Ville[]
 
@@ -36,76 +37,83 @@ model Province {
 model Ville {
   id_ville    Int       @id @default(autoincrement())
   province_id Int
-  code        String    @unique @db.VarChar(10)
-  nom         String    @db.VarChar(100)
-  created_at  DateTime  @default(now())
-  updated_at  DateTime  @updatedAt
+  code        String?   @unique @db.VarChar(50)
+  nom         String    @db.VarChar(255)
+  created_at  DateTime  @default(now()) @db.DateTime(0)
+  updated_at  DateTime  @default(now()) @updatedAt @db.DateTime(0)
   communes    Commune[]
   users       User[]
-  province    Province  @relation(fields: [province_id], references: [id_province])
+  province    Province  @relation(fields: [province_id], references: [id_province], onUpdate: Restrict)
 
   @@index([province_id], map: "ville_province_id_fkey")
   @@map("ville")
 }
 
 model Commune {
-  id_commune Int      @id @default(autoincrement())
-  ville_id   Int
-  code       String   @unique @db.VarChar(10)
-  nom        String   @db.VarChar(100)
-  created_at DateTime @default(now())
-  updated_at DateTime @updatedAt
-  ville      Ville    @relation(fields: [ville_id], references: [id_ville])
-  users      User[]
+  id_commune  Int        @id @default(autoincrement())
+  district_id Int?
+  ville_id    Int
+  code        String     @unique @db.VarChar(50)
+  nom         String     @db.VarChar(255)
+  created_at  DateTime   @default(now()) @db.DateTime(0)
+  updated_at  DateTime   @default(now()) @updatedAt @db.DateTime(0)
+  districts   districts? @relation(fields: [district_id], references: [id_district], onDelete: Restrict, onUpdate: Restrict)
+  ville       Ville      @relation(fields: [ville_id], references: [id_ville], onUpdate: Restrict)
+  users       User[]
 
   @@index([ville_id], map: "commune_ville_id_fkey")
+  @@index([district_id], map: "idx_commune_district")
   @@map("commune")
 }
 
 model Profil {
   id_profil          Int      @id @default(autoincrement())
-  code               String   @unique @db.VarChar(20)
-  libelle            String   @db.VarChar(50)
+  code               String   @unique @db.VarChar(50)
+  libelle            String   @db.VarChar(255)
   permissions        String?  @db.LongText
-  created_at         DateTime @default(now())
-  niveauHierarchique Int      @default(0)
+  created_at         DateTime @default(now()) @db.DateTime(0)
+  niveauHierarchique Int?
   users              User[]
 
   @@map("profil")
 }
 
 model User {
-  id_user                 Int           @id @default(autoincrement())
+  id_user                 Int                     @id @default(autoincrement())
   id_profil               Int
-  id_manager              Int?          @map("id_manager")
-  nom                     String        @db.VarChar(50)
-  prenom                  String        @db.VarChar(50)
-  sexe                    String        @db.VarChar(10)
-  adresse                 String        @db.VarChar(255)
-  code_postal             String        @db.VarChar(10)
-  telephone               String        @db.VarChar(20)
-  departement             String        @db.VarChar(50)
-  fonction                String        @db.VarChar(50)
-  email                   String        @unique(map: "USER_email_key") @db.VarChar(100)
-  mot_de_passe_hash       String        @db.VarChar(255)
-  actif                   Boolean       @default(true)
-  derniere_connexion      DateTime?
-  created_at              DateTime      @default(now())
-  updated_at              DateTime      @updatedAt
+  id_manager              Int?                    @map("id_manager")
+  nom                     String?                 @db.VarChar(255)
+  prenom                  String?                 @db.VarChar(255)
+  sexe                    String?                 @db.VarChar(20)
+  adresse                 String?                 @db.VarChar(500)
+  code_postal             String?                 @db.VarChar(20)
+  telephone               String?                 @db.VarChar(50)
+  departement             String?                 @db.VarChar(255)
+  fonction                String?                 @db.VarChar(255)
+  email                   String                  @unique(map: "USER_email_key") @db.VarChar(255)
+  mot_de_passe_hash       String                  @db.VarChar(255)
+  actif                   Boolean                 @default(true)
+  derniere_connexion      DateTime?               @db.DateTime(0)
+  created_at              DateTime                @default(now()) @db.DateTime(0)
+  updated_at              DateTime                @default(now()) @updatedAt @db.DateTime(0)
   commune_id              Int?
   province_id             Int?
   ville_id                Int?
-  zone_niveau             String        @default("National") @db.VarChar(20)
-  zone_travail            String?       @db.VarChar(255)
-  ville_nom               String?       @db.VarChar(50)
-  chef_reservations       Reservation[] @relation("ChefReservations")
-  commercial_reservations Reservation[] @relation("CommercialReservations")
-  commune                 Commune?      @relation(fields: [commune_id], references: [id_commune])
-  manager                 User?         @relation("UserManager", fields: [id_manager], references: [id_user])
-  managed_users           User[]        @relation("UserManager")
-  profil                  Profil        @relation(fields: [id_profil], references: [id_profil])
-  province                Province?     @relation(fields: [province_id], references: [id_province])
-  ville                   Ville?        @relation(fields: [ville_id], references: [id_ville])
+  zone_niveau             String?                 @db.VarChar(50)
+  zone_travail            String?                 @db.VarChar(255)
+  ville_nom               String?                 @db.VarChar(255)
+  facture                 facture[]
+  notifications           notifications[]
+  password_reset_tokens   password_reset_tokens[]
+  chef_reservations       Reservation[]           @relation("ChefReservations")
+  commercial_reservations Reservation[]           @relation("CommercialReservations")
+  commune                 Commune?                @relation(fields: [commune_id], references: [id_commune], onDelete: Restrict, onUpdate: Restrict)
+  manager                 User?                   @relation("UserManager", fields: [id_manager], references: [id_user], onDelete: Restrict, onUpdate: Restrict)
+  managed_users           User[]                  @relation("UserManager")
+  profil                  Profil                  @relation(fields: [id_profil], references: [id_profil], onUpdate: Restrict)
+  province                Province?               @relation(fields: [province_id], references: [id_province], onDelete: Restrict, onUpdate: Restrict)
+  ville                   Ville?                  @relation(fields: [ville_id], references: [id_ville], onDelete: Restrict, onUpdate: Restrict)
+  user_login_history      user_login_history[]
 
   @@index([id_manager], map: "idx_manager")
   @@index([commune_id], map: "user_commune_id_fkey")
@@ -117,47 +125,58 @@ model User {
 
 model Client {
   id_client         Int           @id @default(autoincrement())
-  raison_sociale    String        @db.VarChar(100)
-  siret             String?       @unique @db.VarChar(14)
-  adresse           String        @db.VarChar(255)
-  code_postal       String        @db.VarChar(10)
-  ville             String        @db.VarChar(50)
-  telephone         String        @db.VarChar(20)
-  email_facturation String        @db.VarChar(100)
-  created_at        DateTime      @default(now())
-  updated_at        DateTime      @updatedAt
-  province          String        @db.VarChar(50)
+  raison_sociale    String?       @db.VarChar(255)
+  siret             String?       @db.VarChar(50)
+  adresse           String?       @db.VarChar(500)
+  code_postal       String?       @db.VarChar(20)
+  ville             String?       @db.VarChar(255)
+  telephone         String?       @db.VarChar(50)
+  email_facturation String?       @db.VarChar(255)
+  created_at        DateTime      @default(now()) @db.DateTime(0)
+  updated_at        DateTime      @default(now()) @updatedAt @db.DateTime(0)
+  province          String?       @db.VarChar(255)
+  facture           facture[]
   reservations      Reservation[]
 
+  @@index([siret], map: "client_siret_key")
   @@map("client")
 }
 
 model Panneau {
-  id_panneau      Int       @id @default(autoincrement())
-  nom             String    @db.VarChar(100)
-  adresse         String    @db.VarChar(255)
-  latitude        Decimal   @db.Decimal(10, 8)
-  longitude       Decimal   @db.Decimal(11, 8)
-  etat            String    @default("Actif") @db.VarChar(20)
-  created_at      DateTime  @default(now())
-  updated_at      DateTime  @updatedAt
-  commune         String?   @db.VarChar(50)
-  province        String    @db.VarChar(50)
-  ville           String    @db.VarChar(50)
-  date_probleme   DateTime?
-  raison_probleme String?
+  id_panneau      Int             @id @default(autoincrement())
+  nom             String?         @db.VarChar(255)
+  adresse         String?         @db.VarChar(500)
+  latitude        Decimal?        @db.Decimal(10, 8)
+  longitude       Decimal?        @db.Decimal(11, 8)
+  etat            String?         @default("Actif") @db.VarChar(50)
+  created_at      DateTime?       @db.DateTime(0)
+  updated_at      DateTime?       @updatedAt @db.DateTime(0)
+  commune         String?         @db.VarChar(255)
+  province        String?         @db.VarChar(255)
+  ville           String?         @db.VarChar(255)
+  date_probleme   DateTime?       @db.DateTime(0)
+  raison_probleme String?         @db.Text
+  pays_id         Int?
+  province_id     Int?
+  ville_id        Int?
+  commune_id      Int?
+  created_by      Int?
+  precision_gps   Decimal?        @db.Decimal(10, 2)
+  date_creation   DateTime?       @db.DateTime(0)
+  dimension       String?         @db.VarChar(50)
   faces           Face[]
+  facture_ligne   facture_ligne[]
 
   @@map("panneau")
 }
 
 model TypeFace {
   id_type_face Int      @id @default(autoincrement())
-  libelle      String   @unique @db.VarChar(50)
-  hauteur_cm   Int
-  largeur_cm   Int
-  est_scroller Boolean  @default(false)
-  created_at   DateTime @default(now())
+  libelle      String   @unique @db.VarChar(255)
+  hauteur_cm   Int?
+  largeur_cm   Int?
+  est_scroller Boolean? @default(false)
+  created_at   DateTime @default(now()) @db.DateTime(0)
   faces        Face[]
 
   @@map("type_face")
@@ -167,15 +186,16 @@ model Face {
   id_face           Int                @id @default(autoincrement())
   id_panneau        Int
   id_type_face      Int
-  orientation       String             @db.VarChar(20)
-  est_active        Boolean            @default(true)
-  created_at        DateTime           @default(now())
-  updated_at        DateTime           @updatedAt
+  orientation       String?            @db.VarChar(20)
+  est_active        Boolean?           @default(true)
+  created_at        DateTime?          @db.DateTime(0)
+  updated_at        DateTime?          @updatedAt @db.DateTime(0)
   a_probleme        Boolean?           @default(false)
-  date_probleme     DateTime?
-  raison_probleme   String?
-  panneau           Panneau            @relation(fields: [id_panneau], references: [id_panneau], onDelete: Cascade)
-  typeFace          TypeFace           @relation(fields: [id_type_face], references: [id_type_face])
+  date_probleme     DateTime?          @db.DateTime(0)
+  raison_probleme   String?            @db.Text
+  panneau           Panneau            @relation(fields: [id_panneau], references: [id_panneau], onUpdate: Restrict)
+  typeFace          TypeFace           @relation(fields: [id_type_face], references: [id_type_face], onUpdate: Restrict)
+  facture_ligne     facture_ligne[]
   ligneReservations LigneReservation[]
 
   @@index([id_type_face], map: "face_id_type_face_fkey")
@@ -184,30 +204,47 @@ model Face {
 }
 
 model Reservation {
-  id_reservation      Int                @id @default(autoincrement())
-  id_client           Int
-  id_commercial       Int
-  id_chef_validation  Int?
-  numero_commande     String             @unique @db.VarChar(50)
-  date_creation       DateTime           @default(now())
-  date_debut_campagne DateTime
-  date_fin_campagne   DateTime
-  statut              String             @db.VarChar(20)
-  est_verrouille      Boolean            @default(false)
-  date_verrouillage   DateTime?
-  notes               String?            @db.Text
-  photoCampagneUrl    String?            @db.VarChar(255)  // ← AJOUTER ICI
-  date_expiration     DateTime?          @db.DateTime      // ← AUSSI CE CHAMP
-  created_at          DateTime           @default(now())
-  updated_at          DateTime           @updatedAt
-  ligneReservations   LigneReservation[]
-  chefValidation      User?              @relation("ChefReservations", fields: [id_chef_validation], references: [id_user])
-  client              Client             @relation(fields: [id_client], references: [id_client])
-  commercial          User               @relation("CommercialReservations", fields: [id_commercial], references: [id_user])
+  id_reservation              Int                        @id @default(autoincrement())
+  id_client                   Int
+  id_commercial               Int
+  id_chef_validation          Int?
+  id_chef_commercial          Int?
+  id_superviseur              Int?
+  validation_chef_commercial  Boolean?                   @default(false)
+  validation_superviseur      Boolean?                   @default(false)
+  date_validation_chef        DateTime?                  @db.DateTime(0)
+  date_validation_superviseur DateTime?                  @db.DateTime(0)
+  numero_commande             String                     @unique @db.VarChar(100)
+  date_creation               DateTime?                  @db.DateTime(0)
+  date_debut_campagne         DateTime?                  @db.Date
+  date_fin_campagne           DateTime?                  @db.Date
+  statut                      String?                    @db.VarChar(50)
+  est_verrouille              Boolean?                   @default(false)
+  date_verrouillage           DateTime?                  @db.DateTime(0)
+  notes                       String?                    @db.Text
+  created_at                  DateTime                   @default(now()) @db.DateTime(0)
+  updated_at                  DateTime                   @default(now()) @updatedAt @db.DateTime(0)
+  date_expiration             DateTime?                  @db.DateTime(0)
+  photoCampagneUrl            String?                    @db.VarChar(500)
+  photo_metadata              String?                    @db.LongText
+  photo_latitude              Decimal?                   @db.Decimal(10, 8)
+  photo_longitude             Decimal?                   @db.Decimal(11, 8)
+  date_upload_photo           DateTime?                  @db.DateTime(0)
+  videoCampagneUrl            String?                    @db.VarChar(500)
+  gdp_facturation_operation   gdp_facturation_operation?
+  ligneReservations           LigneReservation[]
+  chefValidation              User?                      @relation("ChefReservations", fields: [id_chef_validation], references: [id_user], onDelete: Restrict, onUpdate: Restrict)
+  client                      Client                     @relation(fields: [id_client], references: [id_client], onUpdate: Restrict)
+  commercial                  User                       @relation("CommercialReservations", fields: [id_commercial], references: [id_user], onUpdate: Restrict)
 
   @@index([id_client], map: "idx_client")
   @@index([id_commercial], map: "idx_commercial")
   @@index([id_chef_validation], map: "reservation_id_chef_validation_fkey")
+  @@index([date_expiration], map: "idx_date_expiration")
+  @@index([id_chef_commercial], map: "idx_id_chef_commercial")
+  @@index([id_superviseur], map: "idx_id_superviseur")
+  @@index([validation_chef_commercial], map: "idx_validation_chef")
+  @@index([validation_superviseur], map: "idx_validation_superviseur")
   @@map("reservation")
 }
 
@@ -215,16 +252,463 @@ model LigneReservation {
   id_ligne         Int         @id @default(autoincrement())
   id_reservation   Int
   id_face          Int
-  date_debut       DateTime
-  date_fin         DateTime
-  prix_vente_net   Decimal     @db.Decimal(10, 2)
-  statut_diffusion String      @db.VarChar(20)
-  created_at       DateTime    @default(now())
-  updated_at       DateTime    @updatedAt
-  face             Face        @relation(fields: [id_face], references: [id_face])
-  reservation      Reservation @relation(fields: [id_reservation], references: [id_reservation], onDelete: Cascade)
+  date_debut       DateTime?   @db.Date
+  date_fin         DateTime?   @db.Date
+  prix_vente_net   Decimal?    @db.Decimal(12, 2)
+  statut_diffusion String?     @db.VarChar(50)
+  created_at       DateTime    @default(now()) @db.DateTime(0)
+  updated_at       DateTime    @default(now()) @updatedAt @db.DateTime(0)
+  face             Face        @relation(fields: [id_face], references: [id_face], onUpdate: Restrict)
+  reservation      Reservation @relation(fields: [id_reservation], references: [id_reservation], onUpdate: Restrict)
 
   @@index([id_face], map: "idx_face")
   @@index([id_reservation], map: "idx_reservation")
   @@map("ligne_reservation")
+}
+
+model audit_log {
+  id_audit        BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  id_user         BigInt?
+  profil          String?  @db.VarChar(80)
+  action          String   @db.VarChar(100)
+  entite          String   @db.VarChar(100)
+  id_entite       String?  @db.VarChar(100)
+  ancienne_valeur String?  @db.LongText
+  nouvelle_valeur String?  @db.LongText
+  resultat        String   @default("SUCCESS") @db.VarChar(30)
+  description     String?  @db.Text
+  date_action     DateTime @default(now())
+
+  @@index([action], map: "idx_audit_action")
+  @@index([date_action], map: "idx_audit_date")
+  @@index([entite, id_entite], map: "idx_audit_entite")
+  @@index([id_user], map: "idx_audit_user")
+}
+
+model deployments {
+  id               Int                      @id @default(autoincrement())
+  version          String                   @db.VarChar(20)
+  build_number     Int
+  branch           String?                  @db.VarChar(100)
+  commit_hash      String?                  @db.VarChar(40)
+  commit_message   String?                  @db.Text
+  commit_author    String?                  @db.VarChar(150)
+  environment      deployments_environment? @default(staging)
+  status           deployments_status?      @default(pending)
+  approved_by      String?                  @db.VarChar(150)
+  approved_at      DateTime?                @db.DateTime(0)
+  deployed_at      DateTime?                @db.DateTime(0)
+  duration_seconds Int?
+  size_bytes       BigInt?
+  server_host      String?                  @db.VarChar(100)
+  notes            String?                  @db.Text
+  created_at       DateTime?                @default(now()) @db.DateTime(0)
+  updated_at       DateTime?                @default(now()) @db.DateTime(0)
+  update_history   update_history[]
+
+  @@index([created_at], map: "idx_created")
+  @@index([environment], map: "idx_env")
+  @@index([status], map: "idx_status")
+}
+
+model districts {
+  id_district Int       @id @default(autoincrement())
+  province_id Int
+  code        String    @db.VarChar(50)
+  nom         String    @db.VarChar(255)
+  created_at  DateTime  @default(now()) @db.DateTime(0)
+  updated_at  DateTime  @default(now()) @db.DateTime(0)
+  commune     Commune[]
+  province    Province  @relation(fields: [province_id], references: [id_province], onUpdate: Restrict)
+
+  @@index([code], map: "idx_district_code")
+  @@index([province_id], map: "idx_district_province")
+}
+
+model facture {
+  id_facture              Int                    @id @default(autoincrement())
+  numero_facture          String                 @unique(map: "numero_facture") @db.VarChar(100)
+  id_client               Int
+  id_commercial           Int?
+  date_creation           DateTime?              @db.DateTime(0)
+  date_facture            DateTime?              @db.Date
+  date_echeance           DateTime?              @db.Date
+  type_document           facture_type_document? @default(facture)
+  statut                  facture_statut?        @default(brouillon)
+  mode_paiement           facture_mode_paiement? @default(comptant)
+  nombre_tranches         Int?                   @default(1)
+  total_ht                Decimal?               @db.Decimal(12, 2)
+  total_ttc               Decimal?               @db.Decimal(12, 2)
+  devise                  String                 @default("CDF") @db.VarChar(3)
+  total_ht_cdf            Decimal                @default(0.00) @db.Decimal(15, 2)
+  total_ht_usd            Decimal                @default(0.00) @db.Decimal(15, 2)
+  total_ttc_cdf           Decimal                @default(0.00) @db.Decimal(15, 2)
+  total_ttc_usd           Decimal                @default(0.00) @db.Decimal(15, 2)
+  devises_utilisees       String                 @default("CDF") @db.VarChar(20)
+  remise                  Decimal?               @db.Decimal(12, 2)
+  montant_remise          Decimal?               @db.Decimal(12, 2)
+  montant_par_tranche     Decimal?               @db.Decimal(12, 2)
+  notes                   String?                @db.Text
+  conditions_paiement     String?                @db.Text
+  created_at              DateTime               @default(now()) @db.DateTime(0)
+  updated_at              DateTime?              @db.DateTime(0)
+  id_comptable_validation Int?
+  date_validation         DateTime?              @db.DateTime(0)
+  date_rejet              DateTime?              @db.DateTime(0)
+  motif_rejet             String?                @db.Text
+  client                  Client                 @relation(fields: [id_client], references: [id_client], onUpdate: Restrict, map: "fk_facture_id_client")
+  user                    User?                  @relation(fields: [id_commercial], references: [id_user], onDelete: Restrict, onUpdate: Restrict, map: "fk_facture_id_commercial")
+  facture_historique      facture_historique[]
+  facture_ligne           facture_ligne[]
+  facture_tranche         facture_tranche[]
+
+  @@index([id_commercial], map: "fk_facture_id_commercial")
+  @@index([id_client], map: "id_client")
+}
+
+model facture_historique {
+  id_historique  Int       @id @default(autoincrement())
+  id_facture     Int
+  action         String?   @db.VarChar(100)
+  ancien_statut  String?   @db.VarChar(50)
+  nouveau_statut String?   @db.VarChar(50)
+  description    String?   @db.Text
+  id_utilisateur Int?
+  date_action    DateTime? @db.DateTime(0)
+  facture        facture   @relation(fields: [id_facture], references: [id_facture], onUpdate: Restrict, map: "fk_facture_historique_id_facture")
+
+  @@index([id_facture], map: "fk_facture_historique_id_facture")
+}
+
+model facture_ligne {
+  id_ligne_facture Int       @id @default(autoincrement())
+  id_facture       Int
+  id_reservation   Int?
+  id_face          Int?
+  id_panneau       Int?
+  libelle          String?   @db.VarChar(500)
+  quantite         Int?      @default(1)
+  prix_unitaire    Decimal?  @db.Decimal(12, 2)
+  devise           String    @default("CDF") @db.VarChar(3)
+  total_ligne      Decimal?  @db.Decimal(12, 2)
+  date_debut       DateTime? @db.Date
+  date_fin         DateTime? @db.Date
+  duree_mois       Int?
+  remise_ligne     Decimal?  @db.Decimal(12, 2)
+  created_at       DateTime? @db.DateTime(0)
+  face             Face?     @relation(fields: [id_face], references: [id_face], onDelete: Restrict, onUpdate: Restrict, map: "fk_facture_ligne_id_face")
+  facture          facture   @relation(fields: [id_facture], references: [id_facture], onUpdate: Restrict, map: "fk_facture_ligne_id_facture")
+  panneau          Panneau?  @relation(fields: [id_panneau], references: [id_panneau], onDelete: Restrict, onUpdate: Restrict, map: "fk_facture_ligne_id_panneau")
+
+  @@index([id_face], map: "fk_facture_ligne_id_face")
+  @@index([id_panneau], map: "fk_facture_ligne_id_panneau")
+  @@index([id_facture], map: "id_facture")
+  @@index([id_reservation], map: "id_reservation")
+}
+
+model facture_tranche {
+  id_tranche         Int                            @id @default(autoincrement())
+  id_facture         Int
+  numero_tranche     Int?
+  montant            Decimal?                       @db.Decimal(12, 2)
+  date_echeance      DateTime?                      @db.Date
+  date_paiement      DateTime?                      @db.Date
+  statut             facture_tranche_statut?        @default(en_attente)
+  reference_paiement String?                        @db.VarChar(255)
+  mode_paiement      facture_tranche_mode_paiement?
+  notes              String?                        @db.Text
+  created_at         DateTime?                      @db.DateTime(0)
+  updated_at         DateTime?                      @db.DateTime(0)
+  facture            facture                        @relation(fields: [id_facture], references: [id_facture], onUpdate: Restrict, map: "fk_facture_tranche_id_facture")
+
+  @@index([id_facture], map: "fk_facture_tranche_id_facture")
+}
+
+model gdp_facturation_operation {
+  id_reservation Int         @id
+  id_acteur      BigInt
+  operation_type String      @db.VarChar(20)
+  payload_json   String      @db.LongText
+  mode_paiement  String      @default("comptant") @db.VarChar(20)
+  id_facture     BigInt?
+  created_at     DateTime    @default(now()) @db.DateTime(0)
+  reservation    Reservation @relation(fields: [id_reservation], references: [id_reservation], onUpdate: Restrict, map: "fk_gdp_billing_reservation")
+}
+
+model gdp_revoked_sessions {
+  token_hash String   @id @db.Char(64)
+  id_user    BigInt   @db.UnsignedBigInt
+  revoked_at DateTime @default(now())
+  expires_at DateTime
+  reason     String   @default("LOGOUT") @db.VarChar(50)
+
+  @@index([expires_at], map: "idx_revoked_expiration")
+  @@index([id_user], map: "idx_revoked_user")
+}
+
+model historique_reservation {
+  id_historique               Int       @id @default(autoincrement())
+  id_reservation              Int?
+  id_client                   Int?
+  id_commercial               Int?
+  id_chef_validation          Int?
+  id_chef_commercial          Int?
+  id_superviseur              Int?
+  validation_chef_commercial  Boolean?
+  validation_superviseur      Boolean?
+  date_validation_chef        DateTime? @db.DateTime(0)
+  date_validation_superviseur DateTime? @db.DateTime(0)
+  numero_commande             String?   @db.VarChar(100)
+  date_creation               DateTime? @db.DateTime(0)
+  date_debut_campagne         DateTime? @db.Date
+  date_fin_campagne           DateTime? @db.Date
+  date_expiration             DateTime? @db.DateTime(0)
+  statut                      String?   @db.VarChar(50)
+  est_verrouille              Boolean?
+  date_verrouillage           DateTime? @db.DateTime(0)
+  notes                       String?   @db.Text
+  photoCampagneUrl            String?   @db.VarChar(500)
+  photo_metadata              String?   @db.LongText
+  photo_latitude              Decimal?  @db.Decimal(10, 8)
+  photo_longitude             Decimal?  @db.Decimal(11, 8)
+  date_upload_photo           DateTime? @db.DateTime(0)
+  date_deplacement            DateTime? @db.DateTime(0)
+  motif_deplacement           String?   @db.Text
+  ancien_statut               String?   @db.VarChar(50)
+  nouveau_statut              String?   @db.VarChar(50)
+  created_at                  DateTime? @db.DateTime(0)
+  updated_at                  DateTime? @db.DateTime(0)
+
+  @@index([date_deplacement], map: "idx_date_deplacement")
+  @@index([id_reservation], map: "idx_id_reservation")
+  @@index([statut], map: "idx_statut")
+}
+
+model hosted_applications {
+  id              Int                         @id @default(autoincrement())
+  name            String                      @db.VarChar(150)
+  slug            String                      @unique(map: "slug") @db.VarChar(100)
+  description     String?                     @db.Text
+  domain          String?                     @db.VarChar(255)
+  port            Int?
+  framework       String?                     @db.VarChar(50)
+  language        String?                     @db.VarChar(50)
+  status          hosted_applications_status? @default(running)
+  current_version String?                     @db.VarChar(20)
+  cpu_usage       Decimal?                    @default(0.00) @db.Decimal(5, 2)
+  memory_usage    BigInt?                     @default(0)
+  disk_usage      BigInt?                     @default(0)
+  uptime_seconds  BigInt?                     @default(0)
+  last_deploy     DateTime?                   @db.DateTime(0)
+  deployed_by     String?                     @db.VarChar(150)
+  git_repo        String?                     @db.VarChar(255)
+  git_branch      String?                     @db.VarChar(100)
+  ssl_enabled     Boolean?                    @default(false)
+  auto_deploy     Boolean?                    @default(false)
+  coolify_app_id  String?                     @db.VarChar(100)
+  created_at      DateTime?                   @default(now()) @db.DateTime(0)
+  updated_at      DateTime?                   @default(now()) @db.DateTime(0)
+}
+
+model notifications {
+  id_notification Int       @id @default(autoincrement())
+  id_utilisateur  Int
+  type            String?   @default("info") @db.VarChar(50)
+  titre           String?   @db.VarChar(255)
+  message         String?   @db.Text
+  lien            String?   @db.VarChar(500)
+  est_lu          Boolean?  @default(false)
+  metadata        String?   @db.LongText
+  cree_le         DateTime? @default(now()) @db.DateTime(0)
+  lu_le           DateTime? @db.DateTime(0)
+  user            User      @relation(fields: [id_utilisateur], references: [id_user], onUpdate: Restrict, map: "notifications_id_user_fkey")
+
+  @@index([cree_le], map: "idx_cree_le")
+  @@index([type], map: "idx_type")
+  @@index([id_utilisateur], map: "idx_user")
+  @@index([id_utilisateur, est_lu], map: "idx_user_lu")
+}
+
+model notifications_backup {
+  id_notification Int       @id @default(autoincrement())
+  id_utilisateur  Int
+  type            String?   @db.VarChar(50)
+  message         String?   @db.Text
+  lien            String?   @db.VarChar(500)
+  est_lu          Boolean?  @default(false)
+  created_at      DateTime? @db.DateTime(0)
+  titre           String?   @db.VarChar(255)
+  metadata        String?   @db.LongText
+}
+
+model password_reset_tokens {
+  id         Int       @id @default(autoincrement())
+  id_user    Int
+  token_hash String    @db.VarChar(255)
+  expires_at DateTime  @db.DateTime(0)
+  used       Boolean?  @default(false)
+  created_at DateTime? @default(now()) @db.DateTime(0)
+  user       User      @relation(fields: [id_user], references: [id_user], onUpdate: Restrict, map: "password_reset_tokens_ibfk_1")
+
+  @@index([token_hash], map: "idx_token")
+  @@index([id_user], map: "idx_user")
+}
+
+model push_deliveries {
+  id_delivery         BigInt    @id @default(autoincrement()) @db.UnsignedBigInt
+  id_notification     Int
+  id_subscription     BigInt    @db.UnsignedBigInt
+  statut              String    @default("PENDING") @db.VarChar(30)
+  tentatives          Int       @default(0)
+  derniere_tentative  DateTime? @db.DateTime(0)
+  prochaine_tentative DateTime? @db.DateTime(0)
+  date_envoi          DateTime? @db.DateTime(0)
+  erreur              String?   @db.Text
+  created_at          DateTime? @default(now()) @db.DateTime(0)
+
+  @@unique([id_notification, id_subscription], map: "uk_notification_device")
+  @@index([statut, prochaine_tentative], map: "idx_delivery_status")
+}
+
+model push_subscriptions {
+  id_subscription BigInt    @id @default(autoincrement()) @db.UnsignedBigInt
+  id_user         Int
+  endpoint        String    @db.Text
+  endpoint_hash   String    @unique(map: "uk_endpoint_hash") @db.Char(64)
+  p256dh          String    @db.VarChar(255)
+  auth            String    @db.VarChar(255)
+  session_hash    String    @db.Char(64)
+  appareil        String?   @db.VarChar(255)
+  actif           Boolean   @default(true)
+  created_at      DateTime? @default(now()) @db.DateTime(0)
+  updated_at      DateTime? @default(now()) @db.DateTime(0)
+
+  @@index([session_hash], map: "idx_push_session")
+  @@index([id_user, actif], map: "idx_push_user")
+}
+
+model server_access {
+  id           Int                        @id @default(autoincrement())
+  service_type server_access_service_type
+  service_name String                     @db.VarChar(150)
+  url          String?                    @db.VarChar(500)
+  host         String?                    @db.VarChar(255)
+  port         Int?
+  username     String?                    @db.VarChar(150)
+  email        String?                    @db.VarChar(255)
+  provider     String?                    @db.VarChar(100)
+  notes        String?                    @db.Text
+  admin_email  String?                    @db.VarChar(255)
+  is_active    Boolean?                   @default(true)
+  created_at   DateTime?                  @default(now()) @db.DateTime(0)
+  updated_at   DateTime?                  @default(now()) @db.DateTime(0)
+}
+
+model update_history {
+  id            Int                   @id @default(autoincrement())
+  deployment_id Int?
+  action        update_history_action
+  performed_by  String?               @db.VarChar(255)
+  performed_at  DateTime?             @default(now()) @db.DateTime(0)
+  details       String?               @db.Text
+  deployments   deployments?          @relation(fields: [deployment_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_update_history_deployment")
+
+  @@index([deployment_id], map: "idx_deployment")
+}
+
+model user_login_history {
+  id         Int       @id @default(autoincrement())
+  id_user    Int
+  ip_address String?   @db.VarChar(50)
+  user_agent String?   @db.VarChar(500)
+  logged_at  DateTime? @default(now()) @db.DateTime(0)
+  user       User      @relation(fields: [id_user], references: [id_user], onUpdate: Restrict, map: "user_login_history_ibfk_1")
+
+  @@index([id_user], map: "idx_user")
+}
+
+model user_presence {
+  id_presence      BigInt    @id @default(autoincrement()) @db.UnsignedBigInt
+  id_user          BigInt
+  session_id       String    @unique(map: "uk_presence_session") @db.Char(64)
+  connected_at     DateTime  @default(now())
+  last_activity    DateTime  @default(now())
+  disconnected_at  DateTime?
+  last_interaction DateTime?
+
+  @@index([last_activity], map: "idx_presence_activity")
+  @@index([id_user], map: "idx_presence_user")
+}
+
+enum server_access_service_type {
+  ssh
+  coolify
+  hosting_panel
+  database
+  cdn
+  dns
+}
+
+enum update_history_action {
+  initiated
+  approved
+  rejected
+  deployed
+  rolled_back
+  failed
+}
+
+enum facture_tranche_statut {
+  en_attente
+  paye
+  retard
+}
+
+enum deployments_environment {
+  development
+  staging
+  production
+}
+
+enum facture_type_document {
+  proformat
+  facture
+  avoir
+}
+
+enum deployments_status {
+  pending
+  approved
+  deploying
+  deployed
+  failed
+  rolled_back
+}
+
+enum facture_statut {
+  brouillon
+  envoye
+  paye
+  annule
+}
+
+enum facture_tranche_mode_paiement {
+  especes
+  cheque
+  virement
+  carte
+  mobile_money
+}
+
+enum hosted_applications_status {
+  running
+  stopped
+  building
+  crashed
+  maintenance
+}
+
+enum facture_mode_paiement {
+  comptant
+  tranche
 }

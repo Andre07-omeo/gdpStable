@@ -1,78 +1,78 @@
-// src/app/api/notifications/route.ts
 
-import { NextResponse } from 'next/server';
-import { query, execute } from '@/lib/db';
+import { withGdpAudit } from '@/lib/gdpAudit';
+import { query } from '@/lib/db';
 
-export async function GET(request: Request) {
-  try {
-    const { searchParams } = new URL(request.url);
-    const userId = searchParams.get('userId');
-    const limit = Math.min(parseInt(searchParams.get('limit') || '50'), 100);
-    const onlyUnread = searchParams.get('unread') === 'true';
+import {
+    requireOwnNotifications,
+    requireNotificationUser,
+    notificationError,
+    formatNotification
+} from '@/lib/gdpNotificationSecurity';
 
-    if (!userId) {
-      return NextResponse.json({ error: 'userId manquant' }, { status: 400 });
+export const dynamic = 'force-dynamic';
+
+async function handleGET(request: Request) {
+
+    try {
+
+        const userId = await requireOwnNotifications(request);
+
+        const params = new URL(request.url).searchParams;
+
+        const requestedLimit = Number(
+            params.get('limit') || 50
+        );
+
+        const limit = Number.isSafeInteger(requestedLimit)
+            ? Math.max(1, Math.min(requestedLimit, 100))
+            : 50;
+
+        const onlyUnread = params.get('unread') === 'true';
+
+        const rows = await query(
+            'SELECT id_notification, type, titre, message, ' +
+            'lien, est_lu, metadata, cree_le ' +
+            'FROM notifications ' +
+            'WHERE id_utilisateur = ? ' +
+            (onlyUnread ? 'AND COALESCE(est_lu, 0) = 0 ' : '') +
+            'ORDER BY cree_le DESC, id_notification DESC LIMIT ?',
+            [userId, limit]
+        );
+
+        return Response.json(
+            rows.map(formatNotification),
+            {
+                headers: {
+                    'Cache-Control': 'private, no-store'
+                }
+            }
+        );
+
+    } catch (error) {
+
+        return notificationError(error);
     }
-
-    const notifications = await query<any>(
-      `SELECT id_notification, id_utilisateur, type, message, lien, est_lu, created_at
-       FROM notifications
-       WHERE id_utilisateur = ?
-       ${onlyUnread ? 'AND est_lu = 0' : ''}
-       ORDER BY created_at DESC
-       LIMIT ?`,
-      [Number(userId), limit]
-    );
-
-    const formatted = notifications.map((n: any) => {
-      let parsed: any = {};
-      try {
-        parsed = JSON.parse(n.message);
-      } catch {
-        parsed = { title: 'Notification', message: n.message };
-      }
-
-      return {
-        id: String(n.id_notification),
-        type: n.type,
-        title: parsed.title || 'Notification',
-        message: parsed.message || n.message,
-        lien: n.lien,
-        isRead: n.est_lu === 1,
-        createdAt: n.created_at,
-        metadata: parsed.metadata || {},
-      };
-    });
-
-    return NextResponse.json(formatted);
-  } catch (error) {
-    console.error('❌ GET /api/notifications:', error);
-    return NextResponse.json({ error: 'Erreur serveur' }, { status: 500 });
-  }
 }
 
-export async function POST(request: Request) {
-  try {
-    const body = await request.json();
-    const { id_utilisateur, type, title, message, lien, metadata } = body;
+async function handlePOST(request: Request) {
 
-    if (!id_utilisateur || !type || !title || !message) {
-      return NextResponse.json({ error: 'Champs manquants' }, { status: 400 });
+    try {
+
+        await requireNotificationUser(request);
+
+        // Les notifications sont produites par
+        // les modules metier du serveur.
+
+        return Response.json(
+            { error: 'Creation reservee au serveur' },
+            { status: 403 }
+        );
+
+    } catch (error) {
+
+        return notificationError(error);
     }
-
-    const payload = JSON.stringify({ title, message, metadata: metadata || {} });
-
-    const result = await execute(
-      `INSERT INTO notifications (id_utilisateur, type, message, lien, est_lu) VALUES (?, ?, ?, ?, 0)`,
-      [Number(id_utilisateur), type, payload, lien || null]
-    );
-
-    return NextResponse.json({
-      id: String(result.insertId),
-      success: true,
-    });
-  } catch (error) {
-    console.error('❌ POST /api/notifications:', error);
-    return NextResponse.json({ error: 'Erreur serveur' }, { status: 500 });
-  }
 }
+
+export const GET = withGdpAudit(handleGET);
+export const POST = withGdpAudit(handlePOST);

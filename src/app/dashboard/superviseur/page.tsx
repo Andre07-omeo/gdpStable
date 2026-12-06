@@ -24,9 +24,9 @@ import PanneauList from './components/PanneauList';
 import PanneauForm from './components/PanneauForm';
 import LocalisationManager from './components/LocalisationManager';
 // ✨ AJOUT : import du composant AffichagesManager
-import AffichagesManager from './components/AffichagesManager';
 // ✅ NOUVEAU : import du composant ReservationsManager
 import ReservationsManager from './components/ReservationsManager';
+import NotificationsPage from '../commercial/components/NotificationModal';
 
 const MapComponent = nextDynamic(() => import('./components/MapComponent'), {
   ssr: false,
@@ -317,7 +317,7 @@ export default function SupervisorPage() {
     panneauxData.filter((p) => p.etat === 'En panne' || p.etat === 'Inactif').length || 0;
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-slate-100">
+    <div className="h-dvh-safe w-full min-h-0 flex flex-col overflow-hidden bg-gradient-to-br from-blue-50 to-slate-100">
       <SupervisorHeader
         user={user}
         activeView={activeView}
@@ -326,7 +326,11 @@ export default function SupervisorPage() {
       />
 
       {/* ✅ Container responsive : padding + largeur max pour 4K */}
-      <div className="px-3 sm:px-4 md:px-6 lg:px-8 xl:px-10 2xl:px-16 py-4 sm:py-6 lg:py-8 w-full max-w-[1920px] 2xl:max-w-[2200px] mx-auto">
+      <div className={
+        activeView === 'map'
+            ? 'flex flex-col flex-1 min-h-0 min-w-0 w-full overflow-hidden p-0'
+            : 'flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-2 sm:px-3 lg:px-4 py-2 w-full max-w-none'
+    }>
         {activeView === 'dashboard' && (
           <div className="space-y-5 sm:space-y-6 lg:space-y-8 animate-fadeIn">
             {/* ============ STATS ============ */}
@@ -440,22 +444,7 @@ export default function SupervisorPage() {
                 </div>
               </div>
 
-              <div
-                onClick={() => handleViewChange('affichages')}
-                className="bg-gradient-to-r from-purple-600 to-purple-700 rounded-2xl shadow-lg p-3 sm:p-4 lg:p-6 text-white hover:shadow-xl transition cursor-pointer group"
-              >
-                <div className="flex items-center gap-2 sm:gap-3">
-                  <div className="w-10 h-10 sm:w-12 sm:h-12 lg:w-14 lg:h-14 rounded-2xl bg-white/20 flex items-center justify-center shrink-0 group-hover:scale-110 transition">
-                    <ImageIcon size={18} className="text-white sm:w-5 sm:h-5 lg:w-6 lg:h-6" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="font-bold text-xs sm:text-sm lg:text-lg truncate">Affichages</p>
-                    <p className="text-[10px] sm:text-xs lg:text-sm text-purple-200 truncate">
-                      Campagnes validées
-                    </p>
-                  </div>
-                </div>
-              </div>
+              
 
               <div className="bg-gradient-to-r from-amber-600 to-amber-700 rounded-2xl shadow-lg p-3 sm:p-4 lg:p-6 text-white hover:shadow-xl transition cursor-pointer group">
                 <div className="flex items-center gap-2 sm:gap-3">
@@ -492,10 +481,16 @@ export default function SupervisorPage() {
         {activeView === 'localisation' && <LocalisationManager />}
 
         {/* ============ AFFICHAGES ============ */}
-        {activeView === 'affichages' && <AffichagesManager user={user} />}
+        
 
         {/* ============ RÉSERVATIONS ============ */}
         {activeView === 'reservations' && <ReservationsManager user={user} />}
+
+        {activeView === 'notifications' && (
+            <div className="w-full min-w-0">
+                <NotificationsPage />
+            </div>
+        )}
 
         {/* ============ PANNEAUX ============ */}
         {activeView === 'panneaux' && (
@@ -567,16 +562,16 @@ export default function SupervisorPage() {
 
         {/* ============ MAP ============ */}
         {activeView === 'map' && (
-          <div className="bg-white rounded-2xl shadow-2xl border border-blue-100 overflow-hidden h-[60vh] sm:h-[70vh] lg:h-[75vh] min-h-[350px] sm:min-h-[450px] lg:min-h-[550px] relative">
+          <div className="relative flex flex-col flex-1 w-full min-w-0 min-h-0 overflow-hidden bg-white">
             <div className="absolute top-2 left-2 sm:top-4 sm:left-4 z-[1000]">
               <GPSIndicator userLocation={userLocation} locationError={locationError} />
             </div>
-            <div className="w-full h-full">
-              <MapComponent
+            <div className="flex flex-col flex-1 w-full min-w-0 min-h-0 overflow-hidden">
+              <div data-gdp-map-wrapper="true" className="relative flex flex-col flex-1 w-full min-w-0 min-h-0 overflow-hidden"><MapComponent
                 panneaux={panneauxData}
                 userLocation={userLocation}
                 onMarkerClick={handleMarkerClick}
-              />
+              /></div>
             </div>
           </div>
         )}

@@ -1,12 +1,20 @@
+
+import { getGdpSharedPool } from '@/lib/gdpSharedPool';
+import { gdpPrepareBilling, gdpPendingBilling, gdpBillingActor } from '@/lib/gdpFacturationOperation';
+import { gdpReservationFacturePayload } from '@/lib/gdpReservationFacturePayload';
+import { notifyReservationEvent } from '@/lib/notifications/reservationEvents';
+import { withGdpAudit } from "@/lib/gdpAudit";
 ﻿// src/app/api/commercials/reservations/[id]/prolonger/route.ts
 
 import { NextRequest, NextResponse } from 'next/server';
 import mysql from 'mysql2/promise';
 import jwt from 'jsonwebtoken';
+import { normalizeRole } from '@/lib/userRoles';
+import { getJwtSecret } from '@/lib/jwt-secret';
 
 export const dynamic = 'force-dynamic';
 
-const pool = mysql.createPool({
+const pool = getGdpSharedPool({
   host: process.env.MYSQL_HOST || 'localhost',
   user: process.env.MYSQL_USER || 'root',
   password: process.env.MYSQL_PASSWORD || '',
@@ -21,6 +29,9 @@ function getUserFromToken(request: NextRequest): {
   profil: string;
 } | null {
   try {
+    const jwtSecret = getJwtSecret();
+    if (!jwtSecret) return null;
+
     const token =
       request.cookies.get('auth_token')?.value ||
       request.headers.get('Authorization')?.replace('Bearer ', '');
@@ -28,25 +39,37 @@ function getUserFromToken(request: NextRequest): {
 
     const decoded = jwt.verify(
       token,
-      process.env.JWT_SECRET || 'votre_secret'
+      jwtSecret
     ) as any;
 
     return {
-      userId: decoded.userId || decoded.id,
-      profil: decoded.profil,
+      userId: decoded.userId || decoded.id_user || decoded.id,
+      profil: normalizeRole(decoded.profil) || '',
     };
   } catch {
     return null;
   }
 }
 
+function toDateOnly(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const match = value.trim().match(/^(\d{4}-\d{2}-\d{2})$/);
+  if (!match) return null;
+  const parsed = new Date(`${match[1]}T00:00:00.000Z`);
+  return Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== match[1]
+    ? null
+    : match[1];
+}
+
 // ============================================
 // POST : Prolonger une réservation
 // ============================================
-export async function POST(
+ async function gdpAuditInternal_POST(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params: routeParamsPromise }: { params: Promise<{ id: string }> }
 ) {
+  const params = await routeParamsPromise;
+
   const connection = await pool.getConnection();
 
   try {
@@ -62,8 +85,25 @@ export async function POST(
       );
     }
 
-    const id_reservation = parseInt(params.id);
-    if (isNaN(id_reservation)) {
+    const canProlong = [
+      'COMMERCIAL', 'CHEF_COMMERCIAL', 'ADMIN_SYSTEM', 'ADMIN', 'DG', 'PDG', 'SUPER_ADMIN',
+    ].includes(currentUser.profil);
+    if (!canProlong) {
+      await connection.rollback();
+      connection.release();
+      return NextResponse.json(
+        { success: false, error: 'Ce profil ne peut pas prolonger les réservations' },
+        { status: 403 }
+      );
+    }
+
+    const [actorRows] = await connection.query('SELECT p.code FROM user u JOIN profil p ON p.id_profil = u.id_profil WHERE u.id_user = ? AND u.actif = 1', [currentUser.userId]);
+    if (normalizeRole((actorRows as any[])[0]?.code) !== currentUser.profil) {
+      await connection.rollback(); connection.release();
+      return NextResponse.json({ success: false, error: 'Acces refuse' }, { status: 403 });
+    }
+    const id_reservation = /^\d+$/.test(params.id) ? Number(params.id) : NaN;
+    if (!Number.isSafeInteger(id_reservation) || id_reservation <= 0) {
       await connection.rollback();
       connection.release();
       return NextResponse.json(
@@ -73,7 +113,7 @@ export async function POST(
     }
 
     const body = await request.json();
-    const { nouvelle_date_fin, montant_prolongation, mode_paiement } = body;
+    const { nouvelle_date_fin, montant_prolongation, mode_paiement, devise } = body;
 
     if (!nouvelle_date_fin) {
       await connection.rollback();
@@ -95,7 +135,7 @@ export async function POST(
         lr.prix_vente_net
       FROM reservation r
       INNER JOIN ligne_reservation lr ON r.id_reservation = lr.id_reservation
-      WHERE r.id_reservation = ?`,
+      WHERE r.id_reservation = ? FOR UPDATE`,
       [id_reservation]
     );
 
@@ -108,7 +148,68 @@ export async function POST(
       );
     }
 
+    if ((resaRows as any[]).length !== 1) {
+      await connection.rollback();
+      connection.release();
+
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Prolongation multiple non prise en charge.'
+        },
+        { status: 409 }
+      );
+    }
+
     const reservation = (resaRows as any[])[0];
+
+    if (currentUser.profil === 'COMMERCIAL' && Number(reservation.id_commercial) !== currentUser.userId) {
+      await connection.rollback();
+      connection.release();
+      return NextResponse.json(
+        { success: false, error: 'Vous ne pouvez prolonger que vos propres réservations' },
+        { status: 403 }
+      );
+    }
+
+    if (currentUser.profil === 'CHEF_COMMERCIAL') {
+      const [teamRows] = await connection.query(
+        `SELECT u.id_user
+         FROM user u
+         INNER JOIN profil p ON p.id_profil = u.id_profil
+         WHERE u.id_manager = ? AND p.code = 'COMMERCIAL' AND u.actif = 1`,
+        [currentUser.userId]
+      );
+      const inTeam = (teamRows as any[]).some(
+        (row) => Number(row.id_user) === Number(reservation.id_commercial)
+      );
+      if (Number(reservation.id_commercial) !== currentUser.userId && !inTeam) {
+        await connection.rollback();
+        connection.release();
+        return NextResponse.json(
+          { success: false, error: 'Cette réservation ne fait pas partie de votre équipe' },
+          { status: 403 }
+        );
+      }
+    }
+
+    const montantProlongation = Number(montant_prolongation ?? 0);
+    if (
+      !Number.isFinite(montantProlongation) ||
+      montantProlongation <= 0 ||
+      montantProlongation > 99999999.99 ||
+      Math.abs(
+        montantProlongation * 100 -
+        Math.round(montantProlongation * 100)
+      ) > 0.00001
+    ) {
+      await connection.rollback();
+      connection.release();
+      return NextResponse.json(
+        { success: false, error: 'Le montant de prolongation est invalide' },
+        { status: 400 }
+      );
+    }
 
     // ✅ 2. Calculer les jours restants
     const today = new Date();
@@ -135,7 +236,16 @@ export async function POST(
     }
 
     // ✅ 3. Vérifier la nouvelle date
-    const nouvelleFin = new Date(nouvelle_date_fin);
+    const nouvelleDateOnly = toDateOnly(nouvelle_date_fin);
+    if (!nouvelleDateOnly) {
+      await connection.rollback();
+      connection.release();
+      return NextResponse.json(
+        { success: false, error: 'La nouvelle date de fin est invalide' },
+        { status: 400 }
+      );
+    }
+    const nouvelleFin = new Date(`${nouvelleDateOnly}T00:00:00.000Z`);
     nouvelleFin.setHours(0, 0, 0, 0);
 
     if (nouvelleFin <= dateFin) {
@@ -157,23 +267,66 @@ export async function POST(
     console.log(`📅 Jours de prolongation: ${joursProlongation}`);
 
     // ✅ 5. Récupérer les réservations futures sur la MÊME face
-    const [futuresRows] = await connection.query(
-      `SELECT 
-        lr.id_ligne,
-        lr.id_reservation,
-        lr.date_debut,
-        lr.date_fin
-      FROM ligne_reservation lr
-      WHERE lr.id_face = ?
-        AND lr.id_reservation != ?
-        AND lr.date_debut > ?
-        AND lr.statut_diffusion IN ('En attente', 'Validée', 'ACTIVE', 'Confirmée')
-      ORDER BY lr.date_debut ASC`,
-      [reservation.id_face, id_reservation, reservation.date_fin_campagne]
+    // GDP_PROLONGATION_NO_OVERLAP_V2
+
+    await connection.query(
+      'SELECT id_face FROM face WHERE id_face = ? FOR UPDATE',
+      [reservation.id_face]
     );
 
-    const futuresReservations = futuresRows as any[];
-    console.log(`📋 ${futuresReservations.length} réservation(s) future(s) trouvée(s)`);
+    const [conflicts] = await connection.query(
+      `SELECT id_ligne
+        FROM ligne_reservation
+        WHERE id_face = ?
+          AND id_reservation != ?
+          AND date_debut <= ?
+          AND date_fin >= ?
+          AND (
+            statut_diffusion IS NULL OR
+            UPPER(statut_diffusion) NOT IN (
+              'ANNULEE', 'ANNULE',
+              'ANNULÉE', 'ANNULÉ',
+              'CANCELLED', 'EXPIREE',
+              'EXPIRÉE', 'EXPIRED',
+              'TERMINEE', 'TERMINÉE'
+            )
+          )
+        FOR UPDATE`,
+      [
+        reservation.id_face,
+        id_reservation,
+        nouvelleDateOnly,
+        reservation.date_fin_campagne
+      ]
+    );
+
+    if ((conflicts as any[]).length > 0) {
+
+      await connection.rollback();
+      connection.release();
+
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Prolongation impossible : une autre reservation occupe cette periode.'
+        },
+        { status: 409 }
+      );
+    }
+
+    const futuresReservations: any[] = [];
+
+    if (!['USD', 'CDF'].includes(devise)) {
+      throw new Error('Devise invalide.');
+    }
+
+    if (await gdpPendingBilling(
+      connection, id_reservation, true
+    )) {
+      throw new Error(
+        'Une facture est deja en attente. Reprenez la facturation.'
+      );
+    }
 
     // ✅ 6. Mettre à jour la réservation actuelle
     await connection.query(
@@ -181,7 +334,7 @@ export async function POST(
        SET date_fin_campagne = ?, 
            updated_at = NOW()
        WHERE id_reservation = ?`,
-      [nouvelle_date_fin, id_reservation]
+      [nouvelleDateOnly, id_reservation]
     );
 
     // ✅ 7. Mettre à jour la ligne de réservation actuelle
@@ -190,140 +343,8 @@ export async function POST(
        SET date_fin = ?,
            updated_at = NOW()
        WHERE id_ligne = ?`,
-      [nouvelle_date_fin, reservation.id_ligne]
+      [nouvelleDateOnly, reservation.id_ligne]
     );
-
-    // ✅ 8. Décaler TOUTES les réservations futures de la même face
-    for (const future of futuresReservations) {
-      const ancienDebut = new Date(future.date_debut);
-      const ancienFin = new Date(future.date_fin);
-
-      // Décaler par le nombre de jours de prolongation
-      const nouveauDebut = new Date(ancienDebut);
-      nouveauDebut.setDate(nouveauDebut.getDate() + joursProlongation);
-
-      const nouveauFin = new Date(ancienFin);
-      nouveauFin.setDate(nouveauFin.getDate() + joursProlongation);
-
-      const nouveauDebutStr = nouveauDebut.toISOString().slice(0, 19).replace('T', ' ');
-      const nouveauFinStr = nouveauFin.toISOString().slice(0, 19).replace('T', ' ');
-
-      // ✅ Mettre à jour la ligne_reservation
-      await connection.query(
-        `UPDATE ligne_reservation 
-         SET date_debut = ?,
-             date_fin = ?,
-             updated_at = NOW()
-         WHERE id_ligne = ?`,
-        [nouveauDebutStr, nouveauFinStr, future.id_ligne]
-      );
-
-      // ✅ Mettre à jour la réservation associée
-      await connection.query(
-        `UPDATE reservation 
-         SET date_debut_campagne = ?,
-             date_fin_campagne = ?,
-             updated_at = NOW()
-         WHERE id_reservation = ?`,
-        [nouveauDebutStr, nouveauFinStr, future.id_reservation]
-      );
-
-      // ✅ Mettre à jour la facture si elle existe
-      await connection.query(
-        `UPDATE facture_ligne 
-         SET date_debut = ?,
-             date_fin = ?
-         WHERE id_reservation = ?`,
-        [nouveauDebutStr, nouveauFinStr, future.id_reservation]
-      );
-
-      console.log(`✅ Réservation ${future.id_reservation} décalée de ${joursProlongation} jours`);
-    }
-
-    // ✅ 9. Créer une facture de prolongation (si montant fourni)
-    let id_facture_prolongation = null;
-    let numero_facture_prolongation = null;
-
-    if (montant_prolongation && montant_prolongation > 0) {
-      // Générer un numéro de facture
-      const today = new Date();
-      const year = today.getFullYear();
-      const month = String(today.getMonth() + 1).padStart(2, '0');
-      const day = String(today.getDate()).padStart(2, '0');
-      const prefix = `PROL-${year}${month}${day}`;
-
-      const [countRes] = await connection.query(
-        `SELECT COUNT(*) as total FROM facture WHERE numero_facture LIKE ?`,
-        [`${prefix}%`]
-      );
-      const count = (countRes as any[])[0].total + 1;
-      numero_facture_prolongation = `${prefix}-${String(count).padStart(4, '0')}`;
-
-      const tauxTVA = 0.16;
-      const totalHT = Number(montant_prolongation);
-      const totalTTC = totalHT * (1 + tauxTVA);
-
-      const [factureRes] = await connection.query(
-        `INSERT INTO facture (
-          numero_facture,
-          id_client,
-          id_commercial,
-          date_creation,
-          date_facture,
-          date_echeance,
-          type_document,
-          statut,
-          total_ht,
-          total_ttc,
-          mode_paiement,
-          notes,
-          conditions_paiement,
-          created_at,
-          updated_at
-        ) VALUES (?, ?, ?, NOW(), CURDATE(), DATE_ADD(CURDATE(), INTERVAL 30 DAY), 'PROLONGATION', 'brouillon', ?, ?, ?, ?, 'Paiement à 30 jours', NOW(), NOW())`,
-        [
-          numero_facture_prolongation,
-          reservation.id_client,
-          currentUser.userId,
-          totalHT,
-          totalTTC,
-          mode_paiement || 'comptant',
-          `Prolongation de ${joursProlongation} jours - Réservation ${reservation.numero_commande}`,
-        ]
-      );
-
-      id_facture_prolongation = (factureRes as any).insertId;
-
-      // Créer la ligne de facture
-      await connection.query(
-        `INSERT INTO facture_ligne (
-          id_facture,
-          id_reservation,
-          id_face,
-          libelle,
-          quantite,
-          prix_unitaire,
-          total_ligne,
-          date_debut,
-          date_fin,
-          duree_mois,
-          created_at
-        ) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, NOW())`,
-        [
-          id_facture_prolongation,
-          id_reservation,
-          reservation.id_face,
-          `Prolongation de ${joursProlongation} jours`,
-          totalHT,
-          totalHT,
-          reservation.date_fin_campagne,
-          nouvelle_date_fin,
-          Math.ceil(joursProlongation / 30),
-        ]
-      );
-
-      console.log(`✅ Facture de prolongation créée: ${numero_facture_prolongation}`);
-    }
 
     // ✅ 10. Ajouter à l'historique
     await connection.query(
@@ -339,8 +360,52 @@ export async function POST(
         id_reservation,
         reservation.statut,
         reservation.statut,
-        `Prolongation de ${joursProlongation} jours - Nouvelle date fin: ${nouvelle_date_fin}`,
+          `Prolongation de ${joursProlongation} jours - Nouvelle date fin: ${nouvelleDateOnly}`,
       ]
+    );
+
+    await notifyReservationEvent(
+      connection,
+      id_reservation,
+      currentUser.userId,
+      'extended',
+      Number(reservation.id_commercial),
+      Number(reservation.id_client)
+    );
+
+    
+    
+    
+    const ancienneFin =
+      new Date(reservation.date_fin_campagne);
+
+    const debutSupplementaire = new Date(
+      Date.UTC(
+        ancienneFin.getFullYear(),
+        ancienneFin.getMonth(),
+        ancienneFin.getDate() + 1
+      )
+    ).toISOString().slice(0, 10);
+
+    const facturePayload =
+      await gdpReservationFacturePayload(
+        connection,
+        id_reservation,
+        {
+          debut: debutSupplementaire,
+          fin: nouvelleDateOnly,
+          montant: montantProlongation,
+          devise
+        }
+      );
+
+    await gdpPrepareBilling(
+      connection,
+      currentUser.userId,
+      id_reservation,
+      'PROLONGATION',
+      facturePayload,
+      mode_paiement || 'comptant'
     );
 
     await connection.commit();
@@ -352,11 +417,10 @@ export async function POST(
       data: {
         id_reservation,
         ancienne_date_fin: reservation.date_fin_campagne,
-        nouvelle_date_fin,
+        nouvelleDateOnly,
         jours_prolongation: joursProlongation,
         futures_reservations_decalees: futuresReservations.length,
-        id_facture_prolongation,
-        numero_facture_prolongation,
+        facturePayload,
       },
     });
   } catch (error: any) {
@@ -369,3 +433,5 @@ export async function POST(
     );
   }
 }
+
+export const POST = withGdpAudit(gdpAuditInternal_POST);

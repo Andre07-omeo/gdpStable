@@ -192,3 +192,16 @@ bfg.jar
 .env.local
 .env.*.local
 
+
+# Protection GDP
+.env
+.env.*
+*.zip
+*.rar
+*.7z
+*.sql
+*.sql.gz
+*.dump
+/public/uploads/*
+!/public/uploads/.gitkeep
+!prisma/migrations/**/migration.sql

@@ -49,7 +49,7 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-100 flex items-center justify-center px-3 py-4 sm:p-4 relative overflow-hidden">
+    <div className="gdp-login-responsive min-h-screen supports-[height:100dvh]:min-h-[100dvh] bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-100 flex items-center justify-center px-3 py-4 sm:p-4 relative overflow-hidden">
 
       {/* ═══════════════════════════════════════════
           🌊 FORMES DÉCORATIVES ANIMÉES

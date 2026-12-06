@@ -72,7 +72,7 @@ export function ReservationModal({ isOpen, onClose, face, panneau, user, onSucce
   // ============================================
   // CONSTANTES
   // ============================================
-  const MIN_DATE = new Date().toISOString().split('T')[0];
+  // GDP_RESERVATION_FLUIDITE_V1
 
   // ============================================
   // FERMETURE DU DROPDOWN
@@ -90,7 +90,10 @@ export function ReservationModal({ isOpen, onClose, face, panneau, user, onSucce
   // ============================================
   // RECHERCHE CLIENTS
   // ============================================
-  const searchClients = useCallback(async (query: string) => {
+  const searchClients = useCallback(async (
+        query: string,
+        signal: AbortSignal
+    ) => {
     if (query.length < 1) {
       setClients([]);
       setShowDropdown(false);
@@ -98,29 +101,76 @@ export function ReservationModal({ isOpen, onClose, face, panneau, user, onSucce
     }
 
     try {
-      const res = await fetch(`/api/commercials/clients?search=${encodeURIComponent(query)}`);
+      const res = await fetch(
+        `/api/commercials/clients?search=${encodeURIComponent(query)}`,
+        {
+            signal,
+            cache: 'no-store'
+        }
+    );
+
+    if (signal.aborted) return;
       const data = await res.json();
-      if (data.success) {
+
+    if (signal.aborted) return;
+
+    if (data.success) {
         setClients(data.data);
         setShowDropdown(true);
       }
     } catch (error) {
-      console.error('Erreur recherche clients:', error);
+      if (!signal.aborted) {
+        console.error('Erreur recherche clients:', error);
+    }
     }
   }, []);
 
   // Debounce pour la recherche
   useEffect(() => {
-    if (searchClient.length > 0) {
-      const timer = setTimeout(() => searchClients(searchClient), 300);
-      return () => clearTimeout(timer);
-    } else {
-      setClients([]);
-      setShowDropdown(false);
-      setShowPhoneField(false);
-      setClientPhone('');
-    }
-  }, [searchClient, searchClients]);
+
+        if (!isOpen) return;
+
+        if (selectedClient) {
+            setShowDropdown(false);
+            return;
+        }
+
+        const query = searchClient.trim();
+
+        if (!query) {
+
+            setClients([]);
+            setShowDropdown(false);
+            setShowPhoneField(false);
+            setClientPhone('');
+
+            return;
+        }
+
+        const controller = new AbortController();
+
+        const timer = setTimeout(() => {
+
+            void searchClients(
+                query,
+                controller.signal
+            );
+
+        }, 220);
+
+        return () => {
+
+            clearTimeout(timer);
+
+            controller.abort();
+        };
+
+    }, [
+        isOpen,
+        searchClient,
+        searchClients,
+        selectedClient
+    ]);
 
   // ============================================
   // SÉLECTION D'UN CLIENT
@@ -225,7 +275,11 @@ export function ReservationModal({ isOpen, onClose, face, panneau, user, onSucce
     const d = new Date(debut);
     const f = new Date(fin);
 
-    if (d >= f) {
+    if (
+        Number.isNaN(d.getTime()) ||
+        Number.isNaN(f.getTime()) ||
+        d >= f
+    ) {
       setDateError('La date de début doit être avant la date de fin');
       return false;
     }
@@ -331,9 +385,9 @@ export function ReservationModal({ isOpen, onClose, face, panneau, user, onSucce
         setSuccess('✅ Réservation créée avec succès !');
         setShowConfirmation(false);
         setTimeout(() => {
-          onSuccess();
-          onClose();
-        }, 1500);
+        onSuccess();
+        onClose();
+    }, 350);
       } else {
         if (result.error?.includes('chevauchement')) {
           setError('⚠️ Cette période est déjà réservée pour cette face');
@@ -362,6 +416,10 @@ export function ReservationModal({ isOpen, onClose, face, panneau, user, onSucce
     if (!selectedClient && !searchClient.trim()) {
       setError('Veuillez sélectionner ou saisir un client');
       return;
+    }
+
+    if (!validateDates(dateDebut, dateFin)) {
+        return;
     }
 
     let clientId = selectedClient?.id_client;
@@ -691,7 +749,7 @@ export function ReservationModal({ isOpen, onClose, face, panneau, user, onSucce
                       : 'border-gray-200 focus:ring-2 focus:ring-emerald-200 focus:border-emerald-400'
                   }`}
                   value={dateDebut}
-                  min={MIN_DATE}
+                  
                   onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
                     setDateDebut(e.target.value);
                     if (dateError) validateDates(e.target.value, dateFin);
@@ -711,7 +769,7 @@ export function ReservationModal({ isOpen, onClose, face, panneau, user, onSucce
                       : 'border-gray-200 focus:ring-2 focus:ring-emerald-200 focus:border-emerald-400'
                   }`}
                   value={dateFin}
-                  min={dateDebut || MIN_DATE}
+                  min={dateDebut || undefined}
                   onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
                     setDateFin(e.target.value);
                     if (dateError) validateDates(dateDebut, e.target.value);

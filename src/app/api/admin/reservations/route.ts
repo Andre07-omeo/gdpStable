@@ -1,7 +1,9 @@
+import { withGdpAudit } from "@/lib/gdpAudit";
 ﻿// src/app/api/admin/reservations/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import jwt from 'jsonwebtoken';
 import { query } from '@/lib/db';
+import { getGdpServerActor } from '@/lib/gdpServerSecurity';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,7 +41,7 @@ function toDateOnly(v: any): string {
 /* ------------------------------------------------------------------ */
 /*  GET : réservations + factures                                     */
 /* ------------------------------------------------------------------ */
-export async function GET(request: NextRequest) {
+ async function gdpAuditInternal_GET(request: NextRequest) {
   try {
     const token = request.cookies.get('auth_token')?.value;
     if (!token) return NextResponse.json({ error: 'Non authentifié' }, { status: 401 });
@@ -59,13 +61,95 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Accès refusé' }, { status: 403 });
     }
 
+    const actor = await getGdpServerActor(request).catch(() => null);
+    if (!actor || !ALLOWED_PROFILES.includes(actor.profil)) return NextResponse.json({ error: 'Acces refuse' }, { status: 403 });
+    // GDP_FACES_DISPONIBLES_V3
+
+    const availabilityParams = request.nextUrl.searchParams;
+
+    if (availabilityParams.get('mode') === 'faces-disponibles') {
+
+      const debut = availabilityParams.get('debut') || '';
+      const fin = availabilityParams.get('fin') || '';
+
+      const validDate = (value: string) => {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+        const d = new Date(value + 'T00:00:00.000Z');
+        return !Number.isNaN(d.getTime()) &&
+          d.toISOString().slice(0, 10) === value;
+      };
+
+      if (!validDate(debut) || !validDate(fin) || debut >= fin) {
+        return NextResponse.json(
+          { success: false, error: 'Periode invalide' },
+          { status: 400 }
+        );
+      }
+
+      const disponibles: any[] = await query(
+        `SELECT f.id_face, f.id_panneau
+         FROM face f
+         WHERE f.est_active = 1
+
+         AND NOT EXISTS (
+
+           SELECT 1
+           FROM ligne_reservation lr
+
+           INNER JOIN reservation r
+             ON r.id_reservation = lr.id_reservation
+
+           WHERE lr.id_face = f.id_face
+
+           AND UPPER(TRIM(COALESCE(r.statut, '')))
+               NOT IN (
+                 'ANNULEE', 'ANNULE',
+                 'ANNULÉE', 'ANNULÉ',
+                 'CANCELLED', 'CANCELED',
+                 'EXPIREE', 'EXPIRÉE', 'EXPIRED'
+               )
+
+           AND UPPER(TRIM(COALESCE(lr.statut_diffusion, '')))
+               NOT IN (
+                 'ANNULEE', 'ANNULE',
+                 'ANNULÉE', 'ANNULÉ',
+                 'CANCELLED', 'CANCELED',
+                 'EXPIREE', 'EXPIRÉE', 'EXPIRED'
+               )
+
+           AND lr.date_debut <= ?
+           AND lr.date_fin >= ?
+         )
+
+         ORDER BY f.id_panneau, f.id_face`,
+        [fin, debut]
+      );
+
+      return NextResponse.json(
+        {
+          success: true,
+          debut,
+          fin,
+          total: disponibles.length,
+          faces: disponibles
+        },
+        {
+          headers: {
+            'Cache-Control': 'no-store'
+          }
+        }
+      );
+    }
+
     /* -------- Réservations -------- */
     const rows: any[] = await query(
       `SELECT
          r.id_reservation,
          r.numero_commande,
+         r.id_client, r.id_commercial, r.photoCampagneUrl, r.videoCampagneUrl,
          r.statut                       AS statut_reservation,
          r.date_creation,
+         r.created_at AS reservation_created_at,
          r.date_debut_campagne,
          r.date_fin_campagne,
          r.validation_chef_commercial,
@@ -92,8 +176,10 @@ export async function GET(request: NextRequest) {
        LEFT JOIN ligne_reservation lr ON lr.id_reservation = r.id_reservation
        LEFT JOIN face f               ON lr.id_face = f.id_face
        LEFT JOIN panneau p            ON f.id_panneau = p.id_panneau
-       ORDER BY r.created_at DESC
-       LIMIT 500`
+       ORDER BY
+           r.created_at DESC,
+           r.id_reservation DESC,
+           lr.id_ligne DESC`
     );
 
     const reservations = rows.map((r) => {
@@ -104,6 +190,9 @@ export async function GET(request: NextRequest) {
         id: String(r.id_reservation),
         idLigne: r.id_ligne ? String(r.id_ligne) : null,
         numeroCommande: r.numero_commande || '',
+        clientId: r.id_client, commercialId: r.id_commercial,
+        photoCampagneUrl: r.photoCampagneUrl || null,
+        videoCampagneUrl: r.videoCampagneUrl || null,
 
         societeLocatrice: r.client_nom || 'Client inconnu',
 
@@ -125,13 +214,13 @@ export async function GET(request: NextRequest) {
         statut: r.statut_reservation || r.statut_diffusion || 'ACTIVE',
         statutPaiement:
           r.validation_superviseur == 1
-            ? 'Payé'
+            ? 'Validation superviseur'
             : r.validation_chef_commercial == 1
               ? 'Validé'
               : 'En attente',
-        validationComptable: Boolean(r.validation_superviseur),
+        validationComptable: false,
         agentNom: r.commercial_nom || undefined,
-        createdAt: r.date_creation ? String(r.date_creation) : '',
+        createdAt: String(r.reservation_created_at || r.date_creation || ''),
       };
     });
 
@@ -202,7 +291,7 @@ export async function GET(request: NextRequest) {
 /* ------------------------------------------------------------------ */
 /*  POST : nettoyage                                                  */
 /* ------------------------------------------------------------------ */
-export async function POST(request: NextRequest) {
+ async function gdpAuditInternal_POST(request: NextRequest) {
   try {
     const token = request.cookies.get('auth_token')?.value;
     if (!token) return NextResponse.json({ error: 'Non authentifié' }, { status: 401 });
@@ -266,3 +355,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Erreur serveur' }, { status: 500 });
   }
 }
+
+export const GET = withGdpAudit(gdpAuditInternal_GET);
+export const POST = withGdpAudit(gdpAuditInternal_POST);

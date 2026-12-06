@@ -1,3 +1,4 @@
+import { withGdpAudit } from "@/lib/gdpAudit";
 // src/app/api/commercials/panneaux/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import mysql from 'mysql2/promise';
@@ -119,7 +120,7 @@ function computeFaceDimension(
 // ============================================
 // ROUTE GET
 // ============================================
-export async function GET(request: NextRequest) {
+ async function gdpAuditInternal_GET(request: NextRequest) {
   let connection: mysql.Connection | null = null;
 
   try {
@@ -149,6 +150,8 @@ export async function GET(request: NextRequest) {
         p.id_panneau as idPan,
         p.dimension,
         p.etat as etatPanneau,
+        p.date_probleme,
+        p.raison_probleme,
         (
           SELECT COALESCE(CONCAT('[', 
             GROUP_CONCAT(
@@ -170,6 +173,7 @@ export async function GET(request: NextRequest) {
                     GROUP_CONCAT(
                       JSON_OBJECT(
                         'id_reservation', r.id_reservation,
+                    'photoCampagneUrl', r.photoCampagneUrl,
                         'id_client', r.id_client,
                         'id_commercial', r.id_commercial,
                         'numero_commande', r.numero_commande,
@@ -255,6 +259,19 @@ export async function GET(request: NextRequest) {
     const [rows] = await connection.execute(sql, params);
     const panneaux = rows as any[];
 
+    const [brokenRows] = await connection.query(
+      "SELECT COUNT(DISTINCT p.id_panneau) AS total " +
+      "FROM panneau p " +
+      "WHERE p.etat = 'En panne' " +
+      "OR EXISTS (" +
+      "SELECT 1 FROM face f " +
+      "WHERE f.id_panneau = p.id_panneau " +
+      "AND f.a_probleme = 1)"
+    );
+
+    const totalPanneauxEnPanne =
+      Number((brokenRows as any[])[0]?.total || 0);
+
     const formattedPanneaux = panneaux.map((panneau: any) => {
       const faces = safeJsonParse<any[]>(panneau.faces, [], `panneau ${panneau.id}`);
 
@@ -271,6 +288,8 @@ export async function GET(request: NextRequest) {
         type: panneauType,
         dimension: panneau.dimension || 'N/A',
         etatPanneau: panneau.etatPanneau || 'Actif',
+        raison_probleme: panneau.raison_probleme || null,
+        date_probleme: panneau.date_probleme || null,
         hasProblem: hasProblemFaces,
 
         faces: faces.map((face: any) => {
@@ -412,6 +431,7 @@ export async function GET(request: NextRequest) {
       success: true,
       data: formattedPanneaux,
       total: formattedPanneaux.length,
+      totalPanneauxEnPanne,
       timestamp: new Date().toISOString(),
       today: todayStr,
     });
@@ -460,3 +480,5 @@ export async function GET(request: NextRequest) {
     }
   }
 }
+
+export const GET = withGdpAudit(gdpAuditInternal_GET);

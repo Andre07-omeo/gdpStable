@@ -41,32 +41,112 @@ export default function NotificationsPage() {
   const unreadCount = notifications.filter((n) => !n.isRead).length;
 
   useEffect(() => {
-    async function fetchNotifications() {
-      try {
-        setLoading(true);
-        setError(null);
-        const res = await fetch('/api/commercials/notifications', {
-          credentials: 'include',
-        });
-        if (!res.ok) throw new Error(`Erreur HTTP: ${res.status}`);
-        const data = await res.json();
-        setNotifications(data.data || data.notifications || []);
-      } catch (err: any) {
-        console.error('❌ Erreur notifications:', err);
-        setError(err.message);
-      } finally {
-        setLoading(false);
-      }
-    }
-    fetchNotifications();
-  }, []);
+
+        let active = true;
+        let busy = false;
+
+        const controller = new AbortController();
+
+        async function fetchNotifications(
+            initial = false
+        ) {
+
+            if (!active || busy) return;
+
+            busy = true;
+
+            try {
+
+                if (initial) setLoading(true);
+
+                const res = await fetch(
+                    '/api/commercials/notifications',
+                    {
+                        credentials: 'include',
+                        cache: 'no-store',
+                        signal: controller.signal
+                    }
+                );
+
+                if (!res.ok) {
+
+                    throw new Error(
+                        'Erreur HTTP : ' + res.status
+                    );
+                }
+
+                const data = await res.json();
+
+                const rows = Array.isArray(data)
+                    ? data
+                    : data.data || data.notifications || [];
+
+                if (active) {
+
+                    setNotifications(rows);
+                    setError(null);
+                }
+
+            } catch (error) {
+
+                if (active) {
+
+                    setError(
+                        error instanceof Error
+                            ? error.message
+                            : 'Erreur de chargement.'
+                    );
+                }
+
+            } finally {
+
+                busy = false;
+
+                if (active) {
+                    setLoading(false);
+                }
+            }
+        }
+
+        const refresh = () => {
+            void fetchNotifications();
+        };
+
+        void fetchNotifications(true);
+
+        const timer = window.setInterval(
+            refresh,
+            5000
+        );
+
+        window.addEventListener('focus', refresh);
+
+        return () => {
+
+            active = false;
+
+            controller.abort();
+
+            window.clearInterval(timer);
+
+            window.removeEventListener(
+                'focus',
+                refresh
+            );
+        };
+
+    }, []);
 
   const handleMarkAsRead = async (id: string | number) => {
     try {
-      await fetch(`/api/commercials/notifications/${id}/read`, {
-        method: 'POST',
+      const response = await fetch(`/api/commercials/notifications/${id}/read`, {
+        method: 'PATCH',
         credentials: 'include',
       });
+
+      if (!response.ok) {
+          throw new Error('Marquage impossible.');
+      }
       setNotifications((prev) =>
         prev.map((n) => (n.id === id ? { ...n, isRead: true } : n))
       );
@@ -77,10 +157,14 @@ export default function NotificationsPage() {
 
   const handleMarkAllAsRead = async () => {
     try {
-      await fetch('/api/commercials/notifications/mark-all', {
-        method: 'POST',
+      const response = await fetch('/api/commercials/notifications/mark-all', {
+        method: 'PATCH',
         credentials: 'include',
       });
+
+      if (!response.ok) {
+          throw new Error('Marquage global impossible.');
+      }
       setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
     } catch (err) {
       console.error('Erreur markAllAsRead:', err);
@@ -163,9 +247,7 @@ export default function NotificationsPage() {
         {unreadCount > 0 && (
           <button
             onClick={handleMarkAllAsRead}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg
-                       text-sm font-semibold text-blue-600 bg-blue-50
-                       hover:bg-blue-100 transition"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-blue-600 bg-blue-50 hover:bg-blue-100 transition"
           >
             <CheckCheck size={16} />
             Tout marquer comme lu
@@ -220,8 +302,7 @@ export default function NotificationsPage() {
                 >
                   <button
                     onClick={() => handleToggle(notif)}
-                    className="w-full text-left flex items-start gap-4 px-6 py-4
-                               hover:bg-slate-50/70 transition group"
+                    className="w-full text-left flex items-start gap-4 px-6 py-4 hover:bg-slate-50/70 transition group"
                   >
                     <div
                       className={`mt-0.5 flex-shrink-0 p-2.5 rounded-lg ${getIconBg(
@@ -286,9 +367,7 @@ export default function NotificationsPage() {
                       >
                         <div className="px-6 pb-5 pl-[72px]">
                           <div
-                            className="text-sm text-slate-600 whitespace-pre-line
-                                       leading-relaxed bg-slate-50 rounded-lg p-4
-                                       border border-slate-100"
+                            className="text-sm text-slate-600 whitespace-pre-line leading-relaxed bg-slate-50 rounded-lg p-4 border border-slate-100"
                           >
                             {notif.message}
                           </div>
@@ -296,9 +375,7 @@ export default function NotificationsPage() {
                           {notif.lien && (
                             <button
                               onClick={() => router.push(notif.lien!)}
-                              className="mt-3 inline-flex items-center gap-1.5
-                                         text-sm font-semibold text-blue-600
-                                         hover:text-blue-700 transition group/link"
+                              className="mt-3 inline-flex items-center gap-1.5 text-sm font-semibold text-blue-600 hover:text-blue-700 transition group/link"
                             >
                               Voir le détail
                               <ArrowRight

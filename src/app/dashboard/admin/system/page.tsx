@@ -3,7 +3,7 @@
 // src/app/dashboard/admin/system/page.tsx
 export const dynamic = 'force-dynamic';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect , useRef} from 'react';
 import {
   Activity, Server, Cpu, HardDrive, Database, Wifi,
   Users, AlertTriangle, CheckCircle2, XCircle,
@@ -426,7 +426,14 @@ export default function AdminSystemPage() {
       .catch(() => {});
   }, []);
 
+  const gdpMonitoringBusy = useRef(false);
+
   const loadAll = async () => {
+
+    if (gdpMonitoringBusy.current) return;
+
+    gdpMonitoringBusy.current = true;
+
     try {
       const headers = { 'x-user-email': userEmail || SUPER_ADMIN_EMAIL };
       const [metricsRes, deployRes, appsRes, accessRes] = await Promise.all([
@@ -455,6 +462,7 @@ export default function AdminSystemPage() {
     } catch (err) {
       console.error('Erreur chargement:', err);
     } finally {
+      gdpMonitoringBusy.current = false;
       setLoading(false);
     }
   };
@@ -463,7 +471,15 @@ export default function AdminSystemPage() {
 
   useEffect(() => {
     if (!autoRefresh) return;
-    const i = setInterval(loadAll, 5000);
+    const i = setInterval(() => {
+
+      if (document.visibilityState !== 'visible') {
+        return;
+      }
+
+      void loadAll();
+
+    }, 20000);
     return () => clearInterval(i);
   }, [autoRefresh, userEmail]);
 

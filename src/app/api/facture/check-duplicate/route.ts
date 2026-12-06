@@ -1,16 +1,20 @@
+
+import { getGdpSharedPool } from '@/lib/gdpSharedPool';
+import { gdpPrepareBilling, gdpPendingBilling, gdpBillingActor } from '@/lib/gdpFacturationOperation';
+import { withGdpAudit } from "@/lib/gdpAudit";
 // src/app/api/facture/check-duplicate/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import mysql from 'mysql2/promise';
 export const dynamic = 'force-dynamic';
 
-const pool = mysql.createPool({
+const pool = getGdpSharedPool({
   host: process.env.MYSQL_HOST || 'localhost',
   user: process.env.MYSQL_USER || 'root',
   password: process.env.MYSQL_PASSWORD || '',
   database: process.env.MYSQL_DATABASE || 'default',
 });
 
-export async function GET(request: NextRequest) {
+ async function gdpAuditInternal_GET(request: NextRequest) {
   const connection = await pool.getConnection();
   try {
     const { searchParams } = new URL(request.url);
@@ -29,6 +33,39 @@ export async function GET(request: NextRequest) {
     if (ids.length === 0) {
       connection.release();
       return NextResponse.json({ isDuplicate: false });
+    }
+
+    const actor = gdpBillingActor(request);
+
+    if (!actor) {
+      connection.release();
+      return NextResponse.json({
+        isDuplicate: true,
+        message: 'Authentification requise.'
+      }, { status: 401 });
+    }
+
+    if (ids.length === 1) {
+
+      const pending = await gdpPendingBilling(
+        connection,
+        ids[0]
+      );
+
+      if (pending) {
+
+        const allowed =
+          Number(pending.id_acteur) === actor;
+
+        connection.release();
+
+        return NextResponse.json({
+          isDuplicate: !allowed,
+          message: allowed
+            ? 'Nouvelle operation de facturation autorisee'
+            : 'Facturation en attente par un autre utilisateur'
+        });
+      }
     }
 
     const placeholders = ids.map(() => '?').join(',');
@@ -69,7 +106,12 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ isDuplicate: false });
   } catch (error) {
     connection.release();
-    console.error('❌ Erreur check-duplicate:', error);
-    return NextResponse.json({ isDuplicate: false });
+    console.error('Erreur check-duplicate:', error);
+    return NextResponse.json({
+      isDuplicate: true,
+      message: 'Verification comptable indisponible'
+    }, { status: 503 });
   }
 }
+
+export const GET = withGdpAudit(gdpAuditInternal_GET);

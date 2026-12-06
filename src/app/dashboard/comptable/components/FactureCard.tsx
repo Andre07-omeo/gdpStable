@@ -47,7 +47,7 @@ export function FactureCard({
   return (
     <div className={`bg-white rounded-xl border-2 p-5 transition-all ${getBorderColor()} shadow-sm`}>
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex-1 min-w-[200px]">
+        <div className="flex-1 min-w-0 sm:min-w-[200px]">
           <div className="flex items-center gap-3 flex-wrap">
             <h3 className="font-bold text-lg text-gray-800">
               {facture.numero_facture}

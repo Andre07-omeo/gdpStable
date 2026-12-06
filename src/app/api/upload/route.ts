@@ -1,3 +1,4 @@
+import { withGdpAudit } from "@/lib/gdpAudit";
 // src/app/api/upload/route.ts
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -14,7 +15,7 @@ if (!fs.existsSync(IMAGES_DIR)) {
   fs.mkdirSync(IMAGES_DIR, { recursive: true });
 }
 
-export async function POST(request: NextRequest) {
+ async function gdpAuditInternal_POST(request: NextRequest) {
   try {
     const formData = await request.formData();
     const file = formData.get('file') as File;
@@ -52,3 +53,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withGdpAudit(gdpAuditInternal_POST);

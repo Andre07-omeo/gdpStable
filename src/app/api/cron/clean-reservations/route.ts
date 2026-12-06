@@ -1,9 +1,10 @@
+import { withGdpAudit } from "@/lib/gdpAudit";
 import { NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+ async function gdpAuditInternal_GET() {
   try {
     const lignes: any = await query(
       `DELETE FROM ligne_reservation WHERE date_fin IS NOT NULL AND date_fin < CURDATE()`
@@ -24,3 +25,5 @@ export async function GET() {
     return NextResponse.json({ ok: false }, { status: 500 });
   }
 }
+
+export const GET = withGdpAudit(gdpAuditInternal_GET);

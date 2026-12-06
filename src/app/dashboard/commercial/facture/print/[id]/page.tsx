@@ -102,6 +102,45 @@ export default function FacturePrintPage() {
   // ============================================
   // IMPRESSION ROBUSTE
   // ============================================
+  // GDP_AUTO_PRINT_SAVED_INVOICE_V1
+
+  useEffect(() => {
+
+    if (loading || error || !facture) return;
+
+    const autoPrint =
+      new URLSearchParams(window.location.search)
+        .get('autoprint') === '1';
+
+    if (!autoPrint || hasPrintedRef.current) {
+      return;
+    }
+
+    let cancelled = false;
+
+    const timer = window.setTimeout(async () => {
+
+      if (document.fonts) {
+        await document.fonts.ready;
+      }
+
+      if (cancelled || hasPrintedRef.current) {
+        return;
+      }
+
+      hasPrintedRef.current = true;
+
+      window.print();
+
+    }, 500);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+
+  }, [loading, error, facture]);
+
   const handlePrint = () => {
     try {
       console.log('🖨️ window.print() appelé');

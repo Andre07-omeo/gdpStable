@@ -1,8 +1,12 @@
 'use client';
+import { gdpPanelNetworkRead } from '@/lib/gdpPanelNetworkRead';
+
 
 export const dynamic = 'force-dynamic';
 
 // src/app/dashboard/commercial/components/CatalogueContent.tsximport React, { useState, useEffect, useRef } from 'react';
+import NextImage from 'next/image';
+import { createPortal } from 'react-dom';
 import {
   Search, Grid, List, RefreshCw, Eye,
   Download, Camera, Video, Image, Calendar, Loader2,
@@ -28,6 +32,7 @@ interface ReservationWithPhoto {
   notes?: string;
   jours_restants?: number;
   client: {
+    id?: number | string;
     nom: string;
     email: string;
     telephone?: string;
@@ -127,7 +132,11 @@ interface LightboxProps {
   onClose: () => void;
 }
 
+// GDP_CATALOGUE_LIGHTBOX_V4
 function Lightbox({ reservation, onClose }: LightboxProps) {
+
+    const [mediaError, setMediaError] = useState(false);
+
   const isVideoFile = isVideo(reservation.photoCampagneUrl);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
@@ -169,7 +178,7 @@ function Lightbox({ reservation, onClose }: LightboxProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/95 flex items-center justify-center p-4"
+      className="fixed inset-0 z-[99999] bg-black/95 overflow-y-auto flex items-start sm:items-center justify-center p-2 sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -177,29 +186,58 @@ function Lightbox({ reservation, onClose }: LightboxProps) {
       <button
         onClick={onClose}
         aria-label="Fermer"
-        className="absolute top-4 right-4 text-white hover:text-gray-300 transition z-10 p-2 rounded-full bg-black/50 hover:bg-black/70"
+        className="fixed top-2 right-2 sm:top-4 sm:right-4 text-white hover:text-gray-300 transition z-10 p-2 rounded-full bg-black/50 hover:bg-black/70"
       >
         <X size={32} />
       </button>
 
-      <div className="relative max-w-6xl w-full max-h-[90vh] flex flex-col">
-        <div className="relative bg-black/30 rounded-2xl overflow-hidden flex-1 min-h-[50vh] flex items-center justify-center">
-          {isVideoFile ? (
+      <div className="relative max-w-[1800px] w-full min-w-0 flex flex-col my-auto py-12 sm:py-8">
+        <div className="relative bg-black rounded-lg overflow-hidden min-h-[30vh] w-full flex items-center justify-center">
+          {mediaError && (
+
+        <div className="absolute inset-0 z-20 bg-black flex flex-col items-center justify-center gap-3 p-4 text-center text-white">
+
+            <Camera size={40} className="text-gray-400" />
+
+            <p className="font-bold text-base sm:text-lg">
+                Fichier original indisponible
+            </p>
+
+            <p className="text-sm text-gray-400">
+                Cette photo ou video est introuvable sur le serveur.
+            </p>
+
+            <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 rounded-lg bg-blue-600 text-white"
+            >
+                Retour au catalogue
+            </button>
+
+        </div>
+
+    )}
+
+    {isVideoFile ? (
             <video
               ref={videoRef}
               src={reservation.photoCampagneUrl}
-              className="max-h-[80vh] w-full object-contain"
+              onError={() => setMediaError(true)}
+              className="max-h-[72vh] max-h-[72dvh] max-w-full w-auto h-auto object-contain mx-auto"
               loop
               playsInline
               muted={isMuted}
               onClick={togglePlay}
             />
           ) : (
-            <img
+            <img decoding="async"
               src={reservation.photoCampagneUrl}
+              onError={() => setMediaError(true)}
               alt={reservation.numero_commande}
-              className="max-h-[80vh] w-full object-contain"
-              loading="lazy"
+              className="max-h-[72vh] max-h-[72dvh] max-w-full w-auto h-auto object-contain mx-auto"
+              loading="eager"
+              fetchPriority="high"
             />
           )}
 
@@ -260,12 +298,397 @@ function Lightbox({ reservation, onClose }: LightboxProps) {
 // MEDIA CARD (déclaré au niveau module)
 // ============================================================
 
+
+// Apercu HD uniquement : l'URL originale reste utilisee pour agrandir et telecharger.
+
+
+// GDP_CATALOGUE_PERFORMANCE_V8
+
+function GdpCatalogueVideoPreview({
+    src,
+    className
+}: {
+    src: string;
+    className?: string;
+}) {
+
+    const ref = useRef<HTMLVideoElement>(null);
+
+    const [nearViewport, setNearViewport] =
+        useState(false);
+
+    const [failed, setFailed] =
+        useState(false);
+
+    useEffect(() => {
+
+        const element = ref.current;
+
+        if (!element) return;
+
+        if (
+            typeof IntersectionObserver === 'undefined'
+        ) {
+            setNearViewport(true);
+            return;
+        }
+
+        const observer = new IntersectionObserver(
+            entries => {
+
+                if (
+                    entries.some(
+                        entry => entry.isIntersecting
+                    )
+                ) {
+                    setNearViewport(true);
+                    observer.disconnect();
+                }
+            },
+            {
+                rootMargin: '150px',
+                threshold: 0.01
+            }
+        );
+
+        observer.observe(element);
+
+        return () => observer.disconnect();
+
+    }, []);
+
+    return (
+
+        <div className="relative w-full h-full bg-gray-100 overflow-hidden">
+
+            <video
+                ref={ref}
+                src={nearViewport && !failed ? src : undefined}
+                preload={nearViewport ? 'metadata' : 'none'}
+                className={
+                    className ||
+                    'w-full h-full object-cover'
+                }
+                muted
+                playsInline
+                onError={() => setFailed(true)}
+            />
+
+            {failed && (
+
+                <div className="absolute inset-0 flex items-center justify-center bg-gray-100 text-gray-500 pointer-events-none">
+
+                    <span className="text-[10px] text-center p-2">
+                        Video indisponible
+                    </span>
+
+                </div>
+
+            )}
+
+        </div>
+
+    );
+}
+
+// END_GDP_CATALOGUE_PERFORMANCE_V8
+
+
+function GdpCataloguePreview({ src, alt, className, sizes, eager = false }: {
+  src: string;
+  alt: string;
+  className: string;
+  sizes: string;
+  eager?: boolean;
+}) {
+  const [failedSource, setFailedSource] = useState<string | null>(null);
+  // Optimiser uniquement les fichiers publics locaux connus, jamais les URL externes.
+  const local = /^\/(?:uploads\/campagnes|images\/panneaux)\/[A-Za-z0-9_.-]+\.(?:jpe?g|png|webp)$/i.test(src)
+    && !src.includes('..');
+  if (!local || failedSource === src) {
+    return <img src={src} alt={alt} className={className}
+      loading={eager ? 'eager' : 'lazy'} decoding="async"
+      fetchPriority={eager ? 'high' : 'auto'} />;
+  }
+  return <NextImage src={src} alt={alt} fill sizes={sizes} quality={75}
+    className={className} decoding="async" loading={eager ? 'eager' : 'lazy'}
+    fetchPriority={eager ? 'high' : 'auto'}
+    onError={() => setFailedSource(src)} />;
+}
+
 interface MediaCardProps {
+  eager?: boolean;
   reservation: ReservationWithPhoto;
   onOpen: (r: ReservationWithPhoto) => void;
 }
 
-function MediaCard({ reservation, onOpen }: MediaCardProps) {
+
+
+// GDP_CATALOGUE_DETAILS_V5
+// GDP_CATALOGUE_DETAILS_V6
+
+function CatalogueMediaDetails({
+    reservation
+}: {
+    reservation: ReservationWithPhoto;
+}) {
+
+    const agent = [
+        reservation.commercial?.prenom,
+        reservation.commercial?.nom
+    ]
+        .filter(value =>
+            value &&
+            value.trim() &&
+            value !== 'N/A'
+        )
+        .join(' ')
+        .trim() || 'Non renseigne';
+
+    const lines = reservation.lignes || [];
+
+    const details = lines.length
+        ? lines.map(line => ({
+            panneau:
+                line.panneau?.nom ||
+                reservation.panneau?.nom ||
+                'Panneau non renseigne',
+
+            orientation:
+                line.orientation &&
+                line.orientation !== 'N/A'
+                    ? line.orientation
+                    : 'Non renseigne',
+
+            typeFace: line.type_face,
+
+            dateDebut:
+                line.date_debut ||
+                reservation.date_debut_campagne,
+
+            echeance:
+                line.date_fin ||
+                reservation.date_fin_campagne
+        }))
+        : [{
+            panneau:
+                reservation.panneau?.nom ||
+                'Panneau non renseigne',
+
+            orientation:
+                reservation.face?.orientation &&
+                reservation.face.orientation !== 'N/A'
+                    ? reservation.face.orientation
+                    : 'Non renseigne',
+
+            typeFace: reservation.face?.type || '',
+
+            dateDebut:
+                reservation.date_debut_campagne,
+
+            echeance:
+                reservation.date_fin_campagne
+        }];
+
+    const formatFaceType = (value?: string | null) => {
+
+        const type = String(value || '')
+            .trim()
+            .toUpperCase();
+
+        if (
+            !type ||
+            type === 'N/A' ||
+            type === 'STANDARD'
+        ) {
+            return 'TYPE NON RENSEIGNE';
+        }
+
+        if (/TRIV|TRI.?VISION/.test(type)) {
+            return 'TRIV';
+        }
+
+        if (/FIXE|FIXED/.test(type)) {
+            return 'FIXE';
+        }
+
+        if (/\bLED\b/.test(type)) {
+            return 'LED';
+        }
+
+        return type;
+    };
+
+    const uniqueDetails = Array.from(
+        new Map(
+            details.map(detail => [
+                JSON.stringify([
+                    detail.panneau,
+                    detail.orientation,
+                    detail.typeFace,
+                    detail.dateDebut,
+                    detail.echeance
+                ]),
+                detail
+            ])
+        ).values()
+    );
+
+    const dateLabel = (value?: string | null) => {
+
+        if (!value) return 'Non renseignee';
+
+        const iso = String(value).match(
+            /^(\d{4})-(\d{2})-(\d{2})/
+        );
+
+        if (iso) {
+            return iso[3] + '/' + iso[2] + '/' + iso[1];
+        }
+
+        const date = new Date(value);
+
+        return Number.isNaN(date.getTime())
+            ? 'Non renseignee'
+            : date.toLocaleDateString('fr-FR');
+    };
+
+    return (
+
+        <div className="w-full min-w-0 space-y-1.5">
+
+            {uniqueDetails.map((detail, index) => (
+
+                <div
+                    key={index}
+                    className={
+                        'min-w-0 space-y-1 ' +
+                        (index > 0
+                            ? 'border-t border-gray-100 pt-1.5'
+                            : '')
+                    }
+                >
+
+                    <p
+            title={detail.panneau}
+            className={
+                'font-bold text-gray-900 min-w-0 ' +
+                'break-words leading-tight ' +
+                (
+                    String(detail.panneau).length <= 16
+                        ? 'text-xs sm:text-sm'
+                        : String(detail.panneau).length <= 26
+                            ? 'text-[11px] sm:text-xs'
+                            : String(detail.panneau).length <= 40
+                                ? 'text-[10px] sm:text-[11px]'
+                                : 'text-[10px]'
+                )
+            }
+            style={{
+                overflowWrap: 'anywhere',
+                hyphens: 'auto'
+            }}
+        >
+            {detail.panneau}
+        </p>
+
+                    <div className="flex items-start gap-1.5 text-[10px] sm:text-xs leading-tight min-w-0">
+
+                        <MapPin
+                            size={12}
+                            className="shrink-0 text-blue-600 mt-0.5"
+                        />
+
+                        <span className="min-w-0 break-words">
+
+                            <span className="font-semibold text-gray-500">
+                                Sens :
+                            </span>{' '}
+
+                            <span className="font-semibold text-gray-800">
+                                {detail.orientation}
+
+                                <span className="text-blue-600 font-bold">
+                                    {' ('}
+                                    {formatFaceType(detail.typeFace)}
+                                    {')'}
+                                </span>
+                            </span>
+
+                        </span>
+
+                    </div>
+
+                    <div className="flex items-start gap-1.5 text-[10px] sm:text-xs leading-tight min-w-0">
+
+                        <User
+                            size={12}
+                            className="shrink-0 text-blue-600 mt-0.5"
+                        />
+
+                        <span className="min-w-0 break-words">
+
+                            <span className="font-semibold text-gray-500">
+                                Agent :
+                            </span>{' '}
+
+                            <span className="text-gray-800">
+                                {agent}
+                            </span>
+
+                        </span>
+
+                    </div>
+
+                    <div className="flex items-start gap-1.5 text-[10px] sm:text-xs leading-tight min-w-0">
+
+                        <Calendar
+                            size={12}
+                            className="shrink-0 text-blue-600 mt-0.5"
+                        />
+
+                        <span className="min-w-0 break-words">
+
+                            <span className="font-semibold text-gray-500">
+                                Échéance :
+                            </span>{' '}
+
+                            <span className="font-bold text-gray-800 tabular-nums">
+                                <span className="inline-flex flex-wrap items-center gap-x-1 gap-y-0.5">
+
+                                    <span className="whitespace-nowrap">
+                                        {dateLabel(detail.dateDebut)}
+                                    </span>
+
+                                    <span className="text-blue-600">
+                                        {'\u2192'}
+                                    </span>
+
+                                    <span className="whitespace-nowrap">
+                                        {dateLabel(detail.echeance)}
+                                    </span>
+
+                                </span>
+                            </span>
+
+                        </span>
+
+                    </div>
+
+                </div>
+
+            ))}
+
+        </div>
+
+    );
+}
+
+// END_GDP_CATALOGUE_DETAILS_V5
+
+
+// GDP_CATALOGUE_CLEAN_PHOTOS_V7
+function MediaCard({ reservation, onOpen, eager = false }: MediaCardProps) {
   const mediaUrl = reservation.photoCampagneUrl || '';
   const isVideoFile = isVideo(mediaUrl);
   const panneauNom = getPanneauNom(reservation.lignes);
@@ -277,23 +700,27 @@ function MediaCard({ reservation, onOpen }: MediaCardProps) {
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
     >
-      <div className="relative aspect-[4/3] bg-gray-100 overflow-hidden">
+      <div
+        className="relative aspect-[4/3] bg-gray-100 overflow-hidden cursor-zoom-in"
+        onClick={(e) => {
+            if ((e.target as HTMLElement).closest('button, a')) return;
+            if (mediaUrl) onOpen(reservation);
+        }}
+    >
         {mediaUrl ? (
           isVideoFile ? (
-            <video
-              src={mediaUrl}
-              className="w-full h-full object-cover"
-              muted
-              autoPlay={isHovered}
-              loop
-              playsInline
-            />
+            <GdpCatalogueVideoPreview
+            key={mediaUrl}
+            src={mediaUrl}
+            className="w-full h-full object-cover"
+        />
           ) : (
-            <img
+            <GdpCataloguePreview
               src={mediaUrl}
               alt={reservation.numero_commande}
               className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110"
-              loading="lazy"
+              sizes="(max-width: 639px) 50vw, (max-width: 1023px) 33vw, (max-width: 1279px) 25vw, (max-width: 1535px) 20vw, 16.7vw"
+              eager={eager}
             />
           )
         ) : (
@@ -317,7 +744,11 @@ function MediaCard({ reservation, onOpen }: MediaCardProps) {
             </button>
             <div className="flex gap-2">
               <button
-                onClick={() => window.open(mediaUrl, '_blank')}
+                onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onOpen(reservation);
+    }}
                 className="p-2 bg-white/20 backdrop-blur-sm hover:bg-white/30 text-white rounded-full transition"
                 aria-label="Ouvrir"
               >
@@ -336,78 +767,18 @@ function MediaCard({ reservation, onOpen }: MediaCardProps) {
           </div>
         </div>
 
-        <div className="absolute top-3 left-3 flex gap-2">
-          {isVideoFile ? (
-            <span className="px-2.5 py-1 bg-purple-500 text-white rounded-lg text-[10px] font-bold flex items-center gap-1 backdrop-blur-sm">
-              <Video size={12} /> VIDÉO
-            </span>
-          ) : (
-            <span className="px-2.5 py-1 bg-emerald-500 text-white rounded-lg text-[10px] font-bold flex items-center gap-1 backdrop-blur-sm">
-              <Image size={12} /> PHOTO
-            </span>
-          )}
-          {reservation.jours_restants !== undefined && reservation.jours_restants > 0 && (
-            <span className="px-2.5 py-1 bg-amber-500/80 backdrop-blur-sm text-white rounded-lg text-[10px] font-bold flex items-center gap-1">
-              <Clock size={12} /> {reservation.jours_restants}j
-            </span>
-          )}
-        </div>
+        
 
-        <div className="absolute top-3 right-3">
-          <span
-            className={`px-2.5 py-1 rounded-lg text-[10px] font-bold backdrop-blur-sm ${
-              reservation.statut === 'ACTIVE'
-                ? 'bg-emerald-500 text-white'
-                : reservation.statut === 'Diffusée'
-                ? 'bg-blue-500 text-white'
-                : 'bg-amber-500 text-white'
-            }`}
-          >
-            {reservation.statut || 'En attente'}
-          </span>
-        </div>
+        
 
-        <div className="absolute bottom-3 left-3">
-          <span className="px-2.5 py-1 bg-black/60 backdrop-blur-sm text-white rounded-lg text-[10px] font-bold">
-            {reservation.numero_commande || 'N/A'}
-          </span>
-        </div>
+        
       </div>
 
-      <div className="p-4 space-y-2">
-        <div className="flex items-start justify-between">
-          <div className="flex-1 min-w-0">
-            <p className="font-bold text-gray-800 truncate">{panneauNom}</p>
-            <p className="text-xs text-gray-500 flex items-center gap-1">
-              <MapPin size={12} />
-              {reservation.panneau?.adresse ||
-                reservation.lignes?.[0]?.panneau?.adresse ||
-                'Adresse N/A'}
-            </p>
-          </div>
-        </div>
+      <div className="p-1.5 sm:p-2 lg:p-3 space-y-2 min-w-0">
 
-        <div className="flex items-center gap-2 text-xs text-gray-600">
-          <User size={12} className="text-gray-400" />
-          <span className="truncate">{reservation.client?.nom || 'Client N/A'}</span>
-        </div>
-
-        <div className="flex items-center gap-2 text-xs text-gray-500">
-          <Calendar size={12} className="text-gray-400" />
-          <span>{formatDate(reservation.date_debut_campagne)}</span>
-          <span className="text-gray-300">→</span>
-          <span>{formatDate(reservation.date_fin_campagne)}</span>
-        </div>
-
-        {reservation.photo_latitude && reservation.photo_longitude && (
-          <div className="flex items-center gap-1 text-[10px] text-gray-400">
-            <MapPin size={10} />
-            <span>
-              {parseFloat(reservation.photo_latitude).toFixed(4)},{' '}
-              {parseFloat(reservation.photo_longitude).toFixed(4)}
-            </span>
-          </div>
-        )}
+        <CatalogueMediaDetails
+            reservation={reservation}
+        />
 
         <div className="flex items-center gap-2 pt-1">
           <button
@@ -533,6 +904,157 @@ function PaginationControls({
 // COMPOSANT PRINCIPAL
 // ============================================================
 
+
+
+// GDP_CATALOGUE_CLIENTS_V1
+// GDP_CATALOGUE_RESPONSIVE_V2
+
+interface CatalogueClientGroup {
+  key: string;
+  name: string;
+  latest: number;
+  items: ReservationWithPhoto[];
+}
+
+const catalogueUploadTime = (
+  item: ReservationWithPhoto
+): number => {
+
+  const time = Date.parse(item.date_upload_photo || '');
+
+  return Number.isFinite(time) ? time : 0;
+};
+
+const groupCatalogueClients = (
+  items: ReservationWithPhoto[]
+): CatalogueClientGroup[] => {
+
+  const groups =
+    new Map<string, CatalogueClientGroup>();
+
+  for (const item of items) {
+
+    const name =
+      item.client?.nom?.trim() || 'Client non renseigne';
+
+    const clientId = item.client?.id;
+
+    const key =
+      clientId !== undefined &&
+      clientId !== null &&
+      String(clientId).trim() !== ''
+        ? 'client:' + String(clientId)
+        : 'reservation:' + item.id_reservation;
+
+    let group = groups.get(key);
+
+    if (!group) {
+
+      group = {
+        key,
+        name,
+        latest: 0,
+        items: []
+      };
+
+      groups.set(key, group);
+    }
+
+    group.items.push(item);
+
+    group.latest = Math.max(
+      group.latest,
+      catalogueUploadTime(item)
+    );
+  }
+
+  for (const group of groups.values()) {
+
+    group.items.sort((a, b) =>
+
+      catalogueUploadTime(b) -
+      catalogueUploadTime(a) ||
+
+      Number(b.id_reservation) -
+      Number(a.id_reservation)
+
+    );
+  }
+
+  return Array.from(groups.values()).sort((a, b) =>
+
+    b.latest - a.latest ||
+
+    a.name.localeCompare(b.name, 'fr') ||
+
+    a.key.localeCompare(b.key)
+
+  );
+};
+
+function CatalogueClientHeading({
+  group
+}: {
+  group: CatalogueClientGroup;
+}) {
+
+  const videos = group.items.filter(
+    item => isVideo(item.photoCampagneUrl)
+  ).length;
+
+  const photos = group.items.length - videos;
+
+  return (
+
+    <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 border-b border-gray-200 pb-1.5 sm:pb-2 mb-2 min-w-0">
+
+      <div className="flex items-center gap-2 min-w-0">
+
+        <div className="w-6 h-6 sm:w-8 sm:h-8 shrink-0 rounded-md sm:rounded-lg bg-blue-600 text-white flex items-center justify-center font-bold text-sm">
+
+          {group.name.charAt(0).toUpperCase()}
+
+        </div>
+
+        <h3 className="font-bold text-gray-900 text-xs sm:text-sm lg:text-base break-words min-w-0">
+
+          {group.name}
+
+        </h3>
+
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 text-[10px] sm:text-xs text-gray-500">
+
+        {photos > 0 && (
+          <span>{photos} photo(s)</span>
+        )}
+
+        {videos > 0 && (
+          <span>{videos} video(s)</span>
+        )}
+
+        {group.latest > 0 && (
+
+          <span className="hidden sm:inline">
+
+            Dernier ajout : {formatDate(
+              new Date(group.latest).toISOString()
+            )}
+
+          </span>
+
+        )}
+
+      </div>
+
+    </div>
+  );
+}
+
+// END_GDP_CATALOGUE_CLIENTS_V1
+
+
 const ITEMS_PER_PAGE_OPTIONS = [12, 24, 48, 96, 192];
 
 export function CatalogueContent({ user }: CatalogueContentProps) {
@@ -554,8 +1076,9 @@ export function CatalogueContent({ user }: CatalogueContentProps) {
     try {
       // ✅ On récupère tout côté serveur (pas de pagination serveur),
       //    la pagination est faite localement.
-      const response = await fetch('/api/commercials/catalogue-photos?limit=9999&offset=0', {
+      const response = await gdpPanelNetworkRead('/api/commercials/catalogue-photos?limit=9999&offset=0', {
         method: 'GET',
+        cache: 'no-store',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
       });
@@ -622,11 +1145,44 @@ export function CatalogueContent({ user }: CatalogueContentProps) {
   });
 
   // ✅ Pagination
-  const totalFiltered = filteredReservations.length;
-  const totalPages = Math.max(1, Math.ceil(totalFiltered / itemsPerPage));
-  const startIndex = (currentPage - 1) * itemsPerPage;
-  const endIndex = Math.min(startIndex + itemsPerPage, totalFiltered);
-  const currentItems = filteredReservations.slice(startIndex, endIndex);
+  const groupedClients =
+    groupCatalogueClients(filteredReservations);
+
+  const orderedReservations =
+    groupedClients.flatMap(group => group.items);
+
+  const totalFiltered = orderedReservations.length;
+
+  const totalPages = Math.max(
+    1,
+    Math.ceil(totalFiltered / itemsPerPage)
+  );
+
+  const startIndex =
+    (currentPage - 1) * itemsPerPage;
+
+  const endIndex = Math.min(
+    startIndex + itemsPerPage,
+    totalFiltered
+  );
+
+  const currentItems = orderedReservations.slice(
+    startIndex,
+    endIndex
+  );
+
+  const visibleIds = new Set(
+    currentItems.map(item => item.id_reservation)
+  );
+
+  const currentClientGroups = groupedClients
+    .map(group => ({
+      ...group,
+      items: group.items.filter(
+        item => visibleIds.has(item.id_reservation)
+      )
+    }))
+    .filter(group => group.items.length > 0);
 
   const goToPage = (page: number) => {
     setCurrentPage(Math.max(1, Math.min(page, totalPages)));
@@ -646,7 +1202,7 @@ export function CatalogueContent({ user }: CatalogueContentProps) {
       {/* Filtres */}
       <div className="bg-white rounded-t-xl border-b border-gray-200 px-4 sm:px-6 py-4">
         <div className="flex flex-wrap items-center gap-3 sm:gap-4">
-          <div className="flex-1 min-w-[180px] relative">
+          <div className="flex-1 min-w-0 sm:min-w-[180px] relative">
             <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
             <input
               type="text"
@@ -754,14 +1310,35 @@ export function CatalogueContent({ user }: CatalogueContentProps) {
           </div>
         ) : viewMode === 'grid' ? (
           <>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
-              {currentItems.map((reservation) => (
-                <MediaCard
-                  key={reservation.id_reservation}
-                  reservation={reservation}
-                  onOpen={handleOpenLightbox}
-                />
+            <div className="space-y-3 sm:space-y-4 lg:space-y-5 w-full min-w-0">
+              {currentClientGroups.map((group) => (
+
+                <section
+                  key={group.key}
+                  className="bg-white rounded-lg sm:rounded-xl border border-gray-200 p-1.5 sm:p-2 lg:p-3 w-full min-w-0"
+                >
+
+                  <CatalogueClientHeading group={group} />
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-1.5 sm:gap-2 lg:gap-3 items-start w-full min-w-0 [&>*]:min-w-0 [&>*]:w-full">
+
+                    {group.items.map((reservation) => (
+
+                      <MediaCard
+                        key={reservation.id_reservation}
+                        eager={currentItems.slice(0, 2).includes(reservation)}
+                        reservation={reservation}
+                        onOpen={handleOpenLightbox}
+                      />
+
+                    ))}
+
+                  </div>
+
+                </section>
+
               ))}
+
             </div>
             <PaginationControls
               currentPage={currentPage}
@@ -777,29 +1354,45 @@ export function CatalogueContent({ user }: CatalogueContentProps) {
           </>
         ) : (
           <>
-            <div className="space-y-4">
-              {currentItems.map((reservation) => (
+            <div className="space-y-3 sm:space-y-4 lg:space-y-5 w-full min-w-0">
+              {currentClientGroups.map(group => (
+
+                <section
+                  key={group.key}
+                  className="bg-white rounded-xl border border-gray-200 p-3 sm:p-4"
+                >
+
+                  <CatalogueClientHeading group={group} />
+
+                  <div className="space-y-3">
+
+                    {group.items.map((reservation) => (
                 <div
                   key={reservation.id_reservation}
                   className="bg-white rounded-xl border-2 border-gray-200 p-4 flex flex-col sm:flex-row gap-4 hover:border-blue-300 hover:shadow-lg transition"
                 >
-                  <div className="relative rounded-lg overflow-hidden bg-gray-100 w-full sm:w-48 h-32 flex-shrink-0">
+                  <div
+        className="relative rounded-lg overflow-hidden bg-gray-100 w-full sm:w-48 h-32 flex-shrink-0 cursor-zoom-in"
+        onClick={() => {
+            if (reservation.photoCampagneUrl) {
+                handleOpenLightbox(reservation);
+            }
+        }}
+    >
                     {reservation.photoCampagneUrl ? (
                       isVideo(reservation.photoCampagneUrl) ? (
-                        <video
-                          src={reservation.photoCampagneUrl}
-                          className="w-full h-full object-cover"
-                          muted
-                          playsInline
-                        />
+                        <GdpCatalogueVideoPreview
+            key={reservation.photoCampagneUrl}
+            src={reservation.photoCampagneUrl}
+            className="w-full h-full object-cover"
+        />
                       ) : (
-                        <img
+                        <GdpCataloguePreview
                           src={reservation.photoCampagneUrl}
                           alt="Preuve"
                           className="w-full h-full object-cover"
-                          onError={(e) => {
-                            e.currentTarget.src = '/placeholder-image.png';
-                          }}
+                          sizes="(max-width: 639px) 100vw, 192px"
+                          eager={currentItems.slice(0, 2).includes(reservation)}
                         />
                       )
                     ) : (
@@ -807,22 +1400,12 @@ export function CatalogueContent({ user }: CatalogueContentProps) {
                         <Camera size={30} />
                       </div>
                     )}
-                    <div className="absolute top-1 right-1">
-                      {isVideo(reservation.photoCampagneUrl) ? (
-                        <span className="px-1.5 py-0.5 bg-purple-600 text-white rounded text-[10px] font-bold">
-                          🎬
-                        </span>
-                      ) : (
-                        <span className="px-1.5 py-0.5 bg-emerald-600 text-white rounded text-[10px] font-bold">
-                          📷
-                        </span>
-                      )}
-                    </div>
+                    
                   </div>
                   <div className="flex-1 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                     <div className="flex-1">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <p className="font-bold text-gray-800">{getPanneauNom(reservation.lignes)}</p>
+                        
                         <span
                           className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                             reservation.statut === 'ACTIVE'
@@ -835,11 +1418,8 @@ export function CatalogueContent({ user }: CatalogueContentProps) {
                           {reservation.statut || 'En attente'}
                         </span>
                       </div>
-                      <p className="text-sm text-gray-600">{reservation.client?.nom || 'Client'}</p>
-                      <p className="text-xs text-gray-400">
-                        {formatDate(reservation.date_debut_campagne)} →{' '}
-                        {formatDate(reservation.date_fin_campagne)}
-                      </p>
+                      <CatalogueMediaDetails reservation={reservation} />
+                      
                     </div>
                     <div className="flex gap-2">
                       <button
@@ -865,6 +1445,12 @@ export function CatalogueContent({ user }: CatalogueContentProps) {
                   </div>
                 </div>
               ))}
+                  </div>
+
+                </section>
+
+              ))}
+
             </div>
             <PaginationControls
               currentPage={currentPage}
@@ -886,6 +1472,7 @@ export function CatalogueContent({ user }: CatalogueContentProps) {
         <div className="flex flex-wrap justify-between items-center gap-2 text-xs sm:text-sm text-gray-500">
           <div className="flex flex-wrap gap-3">
             <span className="font-bold">📊 {filteredReservations.length} réservation(s)</span>
+            <span className="font-semibold text-blue-600">{groupedClients.length} client(s)</span>
             <span>📷 {totalPhotos} photo(s)</span>
             <span>🎬 {totalVideos} vidéo(s)</span>
           </div>
@@ -901,7 +1488,14 @@ export function CatalogueContent({ user }: CatalogueContentProps) {
 
       {/* Lightbox */}
       {isLightboxOpen && selectedImage && (
-        <Lightbox reservation={selectedImage} onClose={handleCloseLightbox} />
+        createPortal(
+        <Lightbox
+            key={selectedImage.id_reservation}
+            reservation={selectedImage}
+            onClose={handleCloseLightbox}
+        />,
+        document.body
+    )
       )}
     </div>
   );

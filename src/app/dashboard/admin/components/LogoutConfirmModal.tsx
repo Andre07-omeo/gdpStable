@@ -49,24 +49,13 @@ export function LogoutConfirmModal({
         <div className="flex gap-3">
           <button
             onClick={onClose}
-            className="
-              flex-1 px-4 py-2.5 rounded-lg
-              bg-gray-100 hover:bg-gray-200
-              text-gray-700 font-semibold text-sm
-              transition
-            "
+            className="flex-1 px-4 py-2.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold text-sm transition"
           >
             Annuler
           </button>
           <button
             onClick={onConfirm}
-            className="
-              flex-1 px-4 py-2.5 rounded-lg
-              bg-red-600 hover:bg-red-700
-              text-white font-semibold text-sm
-              transition
-              flex items-center justify-center gap-2
-            "
+            className="flex-1 px-4 py-2.5 rounded-lg bg-red-600 hover:bg-red-700 text-white font-semibold text-sm transition flex items-center justify-center gap-2"
           >
             <LogOut size={16} />
             Se déconnecter

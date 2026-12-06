@@ -293,7 +293,7 @@ const handlePhotoUpload = async (reservation: any, file: File) => {
           exit={{ y: '100%', opacity: 0 }}
           transition={{ type: 'spring', damping: 25, stiffness: 300 }}
           onClick={(e: React.MouseEvent<HTMLDivElement>) => e.stopPropagation()}
-          className="relative w-full sm:w-[550px] md:w-[650px] max-h-[85vh] sm:max-h-[80vh] rounded-t-2xl sm:rounded-2xl overflow-hidden shadow-2xl bg-white flex flex-col"
+          className="relative w-full sm:w-[550px] md:w-[650px] max-h-[85vh] supports-[height:100dvh]:max-h-[85dvh] sm:max-h-[80vh] sm:supports-[height:100dvh]:max-h-[80dvh] rounded-t-2xl sm:rounded-2xl overflow-hidden shadow-2xl bg-white flex flex-col"
         >
           {/* HEADER */}
           <div className="bg-gradient-to-r from-blue-800 via-blue-700 to-blue-900 p-5 sm:p-6 flex-shrink-0">

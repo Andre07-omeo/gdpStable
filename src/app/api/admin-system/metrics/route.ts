@@ -1,3 +1,4 @@
+import { withGdpAudit } from "@/lib/gdpAudit";
 // src/app/api/admin-system/metrics/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import os from 'os';
@@ -6,7 +7,7 @@ import path from 'path';
 import { exec } from 'child_process';
 import { promisify } from 'util';
 import { db } from '@/lib/db';
-import { checkAdminAccess } from '@/lib/auth/checkAdminAccess';
+import { checkGdpAdminAccess } from '@/lib/gdpServerSecurity';
 
 const execAsync = promisify(exec);
 
@@ -261,9 +262,9 @@ function getCpuTemperature(): number {
 // ============================================
 // ROUTE GET
 // ============================================
-export async function GET(request: NextRequest) {
+ async function gdpAuditInternal_GET(request: NextRequest) {
   // ✅ AJOUT : vérification accès ADMIN ou SUPER_ADMIN
-  const auth = checkAdminAccess(request);
+  const auth = await checkGdpAdminAccess(request);
   if (!auth.ok) {
     return NextResponse.json(
       { error: auth.error },
@@ -551,3 +552,5 @@ export async function GET(request: NextRequest) {
     );
   }
 }
+
+export const GET = withGdpAudit(gdpAuditInternal_GET);

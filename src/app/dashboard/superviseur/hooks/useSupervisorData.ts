@@ -1,4 +1,8 @@
 'use client';
+import { useGdpReconnect } from '@/lib/gdpV12Sync';
+
+import { gdpFastRead } from '@/lib/gdpFastRead';
+
 
 export const dynamic = 'force-dynamic';
 
@@ -23,7 +27,7 @@ export function useSupervisorData() {
     setError(null);
     try {
       // ✅ CHANGEMENT ICI : Utiliser /api/panneaux au lieu de /api/map-panneaux
-      const res = await fetch('/api/panneaux');
+      const res = await gdpFastRead('/api/panneaux');
       if (!res.ok) {
         throw new Error(`Erreur ${res.status}: ${res.statusText}`);
       }
@@ -158,6 +162,8 @@ export function useSupervisorData() {
   useEffect(() => {
     loadPanneaux();
   }, [loadPanneaux]);
+
+  useGdpReconnect(loadPanneaux);
 
   return {
     panneaux,

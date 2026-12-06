@@ -167,10 +167,7 @@ export function CartPanel() {
 
       {/* Panneau du panier */}
       {isOpen && (
-        <div className="fixed bottom-20 right-4 sm:bottom-24 sm:right-6 z-50 
-                        w-[calc(100vw-2rem)] sm:w-[480px] 
-                        max-h-[80vh] sm:max-h-[85vh] 
-                        bg-white rounded-xl shadow-2xl border border-gray-200 flex flex-col">
+        <div className="fixed bottom-20 right-4 sm:bottom-24 sm:right-6 z-50 w-[calc(100vw-2rem)] sm:w-[480px] max-h-[80vh] supports-[height:100dvh]:max-h-[80dvh] sm:max-h-[85vh] sm:supports-[height:100dvh]:max-h-[85dvh] bg-white rounded-xl shadow-2xl border border-gray-200 flex flex-col">
           {/* En-tête */}
           <div className="flex items-center justify-between p-3 sm:p-4 border-b border-gray-200 bg-gray-50 rounded-t-xl">
             <div className="flex items-center gap-2">

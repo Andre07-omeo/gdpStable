@@ -1,3 +1,4 @@
+import { withGdpAudit } from "@/lib/gdpAudit";
 // src/app/api/commercials/notifications/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import jwt from 'jsonwebtoken';
@@ -5,7 +6,7 @@ import { query } from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET(request: NextRequest) {
+ async function gdpAuditInternal_GET(request: NextRequest) {
   try {
     const token = request.cookies.get('auth_token')?.value;
     if (!token) {
@@ -14,7 +15,7 @@ export async function GET(request: NextRequest) {
 
     let decoded: any;
     try {
-      decoded = jwt.verify(token, process.env.JWT_SECRET || 'default_secret');
+      decoded = jwt.verify(token, process.env.JWT_SECRET!);
     } catch {
       return NextResponse.json({ error: 'Token invalide' }, { status: 401 });
     }
@@ -81,3 +82,5 @@ function deriveTitle(type: string | null, message: string): string {
   const firstLine = message.split('\n')[0].trim();
   return firstLine.length > 60 ? firstLine.slice(0, 60) + '…' : firstLine || 'Notification';
 }
+
+export const GET = withGdpAudit(gdpAuditInternal_GET);

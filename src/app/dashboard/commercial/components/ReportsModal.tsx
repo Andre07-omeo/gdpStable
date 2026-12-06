@@ -63,7 +63,7 @@ export function ReportsModal({ isOpen, onClose, panneaux, stats }: ReportsModalP
             </div>
             <div className="bg-amber-50 rounded-xl p-4 text-center border border-amber-200">
               <p className="text-2xl font-bold text-amber-700">{occupiedFaces}</p>
-              <p className="text-sm text-gray-600">Faces occupées</p>
+              <p className="text-sm text-gray-600">Occupées</p>
             </div>
             <div className="bg-purple-50 rounded-xl p-4 text-center border border-purple-200">
               <p className="text-2xl font-bold text-purple-700">{occupationRate}%</p>

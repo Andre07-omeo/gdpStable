@@ -165,15 +165,30 @@ export function usePanneauxFilters({
 
     // 2️⃣ Compter les réservations futures (via reservationsMap)
     //    ⚠️ Utilisé uniquement pour la carte "Rés. Futures"
+    
+    const futureReservationIds = new Set<number>();
+
     if (reservationsMap instanceof Map) {
+
       reservationsMap.forEach((reservations) => {
+
         (reservations || []).forEach((resa) => {
-          if (isReservationFuture(resa, today)) {
-            totalReservationsFutures++;
+
+          const id = Number(resa.id_reservation);
+
+          if (
+            Number.isSafeInteger(id) &&
+            id > 0 &&
+            isReservationFuture(resa, today)
+          ) {
+            futureReservationIds.add(id);
           }
         });
       });
     }
+
+    totalReservationsFutures = futureReservationIds.size;
+
 
     return {
       totalPanneaux: filteredPanneaux.length,

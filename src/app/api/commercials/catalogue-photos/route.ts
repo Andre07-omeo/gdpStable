@@ -1,3 +1,6 @@
+
+import { getGdpSharedPool } from '@/lib/gdpSharedPool';
+import { withGdpAudit } from "@/lib/gdpAudit";
 // src/app/api/commercials/catalogue-photos/route.ts
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -5,7 +8,7 @@ import mysql from 'mysql2/promise';
 
 export const dynamic = 'force-dynamic';
 
-const pool = mysql.createPool({
+const pool = getGdpSharedPool({
   host: process.env.MYSQL_HOST || '127.0.0.1',
   user: process.env.MYSQL_USER || 'root',
   password: process.env.MYSQL_PASSWORD || '',
@@ -15,7 +18,7 @@ const pool = mysql.createPool({
   queueLimit: 0,
 });
 
-export async function GET(request: NextRequest) {
+ async function gdpAuditInternal_GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const limit = Math.max(1, parseInt(searchParams.get('limit') || '50', 10));
@@ -35,6 +38,7 @@ export async function GET(request: NextRequest) {
         r.photo_longitude,
         r.date_upload_photo,
         r.notes,
+        r.id_client AS catalogue_client_id,
         c.raison_sociale AS client_nom,
         c.email_facturation AS client_email,
         u.nom AS commercial_nom,
@@ -152,6 +156,7 @@ export async function GET(request: NextRequest) {
         date_upload_photo: row.date_upload_photo,
         notes: row.notes,
         client: {
+          id: row.catalogue_client_id,
           nom: row.client_nom || 'Client non spécifié',
           email: row.client_email || '',
         },
@@ -201,3 +206,5 @@ export async function GET(request: NextRequest) {
     );
   }
 }
+
+export const GET = withGdpAudit(gdpAuditInternal_GET);

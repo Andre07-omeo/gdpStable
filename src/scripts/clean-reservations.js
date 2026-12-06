@@ -1,9 +1,14 @@
 // src/scripts/clean-reservations.js
 
 const BASE_URL = process.env.APP_URL || 'http://localhost:3000';
-const CLEANUP_TOKEN = process.env.CLEANUP_API_TOKEN || 'mon-token-securise-123456';
+const CLEANUP_TOKEN = process.env.CLEANUP_API_TOKEN;
 
 async function runCleanup() {
+  if (!CLEANUP_TOKEN) {
+    console.error('❌ CLEANUP_API_TOKEN doit être configuré pour exécuter ce script.');
+    process.exit(1);
+  }
+
   console.log('🚀 Démarrage du nettoyage automatique...');
 
   try {

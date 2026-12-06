@@ -3,7 +3,7 @@
 export const dynamic = 'force-dynamic';
 
 // src/app/dashboard/superviseur/components/SupervisorHeader.tsx
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import {
@@ -15,12 +15,13 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 
+// GDP_SUPERVISEUR_NOTIFICATIONS_V1
 export type SupervisorView =
+  | 'notifications'
   | 'dashboard'
   | 'map'
   | 'panneaux'
   | 'localisation'
-  | 'affichages'
   | 'reservations';   // ✅ AJOUT
 
 
@@ -43,11 +44,11 @@ const NAV_ITEMS: {
 }[] = [
     { key: 'dashboard', label: 'Tableau de bord', shortLabel: 'Tableau', icon: LayoutDashboard },
     { key: 'panneaux', label: 'Panneaux', shortLabel: 'Panneaux', icon: Building },
-      { key: 'reservations', label: 'Réservations',    shortLabel: 'Résa.',      icon: Calendar },  // ✅ AJOUT
+      { key: 'reservations', label: 'Affichage', shortLabel: 'Affich.', icon: ImageIcon },  // ✅ AJOUT
 
     { key: 'localisation', label: 'Enregistrement', shortLabel: 'Enreg.', icon: Globe },
-    { key: 'affichages', label: 'Affichages', shortLabel: 'Affich.', icon: ImageIcon },
     { key: 'map', label: 'Carte', shortLabel: 'Carte', icon: MapPin },
+    { key: 'notifications', label: 'Notifications', shortLabel: 'Notif.', icon: Bell },
   ];
 
 export default function SupervisorHeader({
@@ -60,18 +61,13 @@ export default function SupervisorHeader({
   const router = useRouter();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
-  const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
 
   const handleLogout = async () => {
     await logout();
     router.push('/');
   };
 
-  const notifications = [
-    { id: 1, title: 'Nouveau panneau à valider', time: 'Il y a 2 min', type: 'warning' },
-    { id: 2, title: 'Réservation #1234 confirmée', time: 'Il y a 15 min', type: 'success' },
-    { id: 3, title: 'Maintenance planifiée', time: 'Il y a 1 heure', type: 'info' },
-  ];
+  
 
   const getInitials = () => {
     const nom = user?.nom || '';
@@ -89,7 +85,7 @@ export default function SupervisorHeader({
 
   return (
     <>
-      <header className="bg-gradient-to-r  shrink-0 from-blue-900 via-blue-800 to-blue-900 shadow-2xl sticky top-0 z-50 border-b border-blue-700/50">
+      <header className="bg-gradient-to-r shrink-0 from-blue-900 via-blue-800 to-blue-900 shadow-2xl border-b border-blue-700/50 relative z-50">
         <div className="px-3 sm:px-4 md:px-6 py-2.5 sm:py-3">
           <div className="flex items-center justify-between gap-2">
             {/* ───── Logo + Nom ───── */}
@@ -143,8 +139,8 @@ export default function SupervisorHeader({
                   >
                     <Icon size={16} />
                     {/* Tablette (md) : label court — PC (lg) : label complet */}
-                    <span className="hidden lg:inline">{item.label}</span>
-                    <span className="lg:hidden">{item.shortLabel}</span>
+                    <span className="hidden lg:inline"><span className="inline-flex items-center justify-center gap-0.5">{item.label}{item.key === 'notifications' && <SupervisorUnreadBadge />}</span></span>
+                    <span className="lg:hidden"><span className="inline-flex items-center justify-center gap-0.5">{item.shortLabel}{item.key === 'notifications' && <SupervisorUnreadBadge />}</span></span>
                   </button>
                 );
               })}
@@ -153,51 +149,7 @@ export default function SupervisorHeader({
             {/* ───── Actions droite ───── */}
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               {/* Notifications */}
-              <div className="relative">
-                <button
-                  onClick={() => setIsNotificationsOpen(!isNotificationsOpen)}
-                  className="relative p-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 transition"
-                >
-                  <Bell size={18} className="text-blue-200" />
-                  <span className="absolute -top-0.5 -right-0.5 w-4 h-4 bg-red-500 rounded-full text-[8px] font-bold text-white flex items-center justify-center">
-                    3
-                  </span>
-                </button>
-
-                {isNotificationsOpen && (
-                  <div className="absolute right-0 mt-2 w-[280px] sm:w-80 bg-white rounded-2xl shadow-2xl border border-gray-200 overflow-hidden z-50">
-                    <div className="p-4 border-b border-gray-100 flex items-center justify-between">
-                      <h3 className="font-bold text-gray-800">Notifications</h3>
-                      <button className="text-xs text-blue-600 hover:text-blue-800 font-bold">
-                        Tout marquer lu
-                      </button>
-                    </div>
-                    <div className="max-h-64 overflow-y-auto">
-                      {notifications.map((notif) => (
-                        <div
-                          key={notif.id}
-                          className="p-3 hover:bg-gray-50 border-b border-gray-100 last:border-0 transition cursor-pointer"
-                        >
-                          <div className="flex items-start gap-3">
-                            <div
-                              className={`w-2 h-2 rounded-full mt-1.5 ${notif.type === 'warning'
-                                  ? 'bg-amber-500'
-                                  : notif.type === 'success'
-                                    ? 'bg-emerald-500'
-                                    : 'bg-blue-500'
-                                }`}
-                            />
-                            <div className="flex-1">
-                              <p className="text-sm font-medium text-gray-800">{notif.title}</p>
-                              <p className="text-xs text-gray-400">{notif.time}</p>
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
+              
 
               {/* Profil */}
               <div className="relative">
@@ -278,22 +230,7 @@ export default function SupervisorHeader({
           </div>
 
           {/* ───── Barre de statut ───── */}
-          <div className="mt-2 hidden sm:flex items-center gap-4 text-[10px] text-blue-300 border-t border-blue-700/30 pt-2 overflow-x-auto">
-            <div className="flex items-center gap-1.5 shrink-0">
-              <div className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              <span>Système opérationnel</span>
-            </div>
-            <div className="w-px h-3 bg-blue-700/50 shrink-0" />
-            <div className="flex items-center gap-1.5 shrink-0">
-              <Users size={10} className="text-blue-400" />
-              <span>{panneaux?.length || 0} panneaux actifs</span>
-            </div>
-            <div className="w-px h-3 bg-blue-700/50 shrink-0" />
-            <div className="flex items-center gap-1.5 shrink-0">
-              <Calendar size={10} className="text-blue-400" />
-              <span>0 réservations en attente</span>
-            </div>
-          </div>
+          
         </div>
 
         {/* ───── Menu Mobile (md-) ───── */}
@@ -315,7 +252,7 @@ export default function SupervisorHeader({
                     }`}
                 >
                   <Icon size={18} />
-                  <span className="font-bold">{item.label}</span>
+                  <span className="font-bold"><span className="inline-flex items-center justify-center gap-0.5">{item.label}{item.key === 'notifications' && <SupervisorUnreadBadge />}</span></span>
                 </button>
               );
             })}
@@ -335,3 +272,140 @@ export default function SupervisorHeader({
     </>
   );
 }
+
+// GDP_SUPERVISOR_UNREAD_BADGE_V1
+
+function SupervisorUnreadBadge() {
+
+    const [count, setCount] = useState(0);
+
+    useEffect(() => {
+
+        let active = true;
+        let busy = false;
+
+        const controller = new AbortController();
+
+        async function refresh() {
+
+            if (!active || busy) return;
+
+            busy = true;
+
+            try {
+
+                const response = await fetch(
+                    '/api/commercials/notifications',
+                    {
+                        credentials: 'include',
+                        cache: 'no-store',
+                        signal: controller.signal
+                    }
+                );
+
+                if (!response.ok) return;
+
+                const result = await response.json();
+
+                const candidates = [
+                    result,
+                    result.notifications,
+                    result.data,
+                    result.data?.notifications,
+                    result.items
+                ];
+
+                const rows = candidates.find(
+                    value => Array.isArray(value)
+                );
+
+                const total =
+                    result.unreadCount ??
+                    result.unread_count ??
+                    result.data?.unreadCount;
+
+                if (active) {
+
+                    if (
+                        total !== undefined &&
+                        total !== null &&
+                        Number.isFinite(Number(total))
+                    ) {
+
+                        setCount(Math.max(0, Number(total)));
+
+                    } else if (rows) {
+
+                        const unread = rows.filter(n => {
+
+                            const value =
+                                n.est_lu ??
+                                n.is_read ??
+                                n.isRead ??
+                                n.read ??
+                                n.lue;
+
+                            return value === false ||
+                                value === 0 ||
+                                value === '0' ||
+                                value === 'false';
+                        });
+
+                        setCount(unread.length);
+                    }
+                }
+
+            } catch (error) {
+
+                if (
+                    active &&
+                    !controller.signal.aborted
+                ) {
+                    console.warn(
+                        '[GDP BADGE] Actualisation impossible'
+                    );
+                }
+
+            } finally {
+                busy = false;
+            }
+        }
+
+        void refresh();
+
+        const timer = window.setInterval(
+            refresh,
+            5000
+        );
+
+        window.addEventListener('focus', refresh);
+
+        return () => {
+
+            active = false;
+
+            controller.abort();
+
+            window.clearInterval(timer);
+
+            window.removeEventListener(
+                'focus',
+                refresh
+            );
+        };
+
+    }, []);
+
+    if (count <= 0) return null;
+
+    return (
+        <span
+            title={count + ' notifications non lues'}
+            aria-label={count + ' notifications non lues'}
+            className="inline-flex shrink-0 items-center justify-center min-w-[19px] h-[19px] px-1.5 ml-1 rounded-full bg-red-600 text-white text-[10px] font-bold leading-none shadow-sm"
+        >
+            {count > 99 ? '99+' : count}
+        </span>
+    );
+}
+

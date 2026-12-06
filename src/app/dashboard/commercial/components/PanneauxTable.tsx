@@ -1,4 +1,5 @@
 'use client';
+import { createPortal } from 'react-dom';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,6 +21,588 @@ interface PanneauxTableProps {
 }
 
 // ✅ Extrait le nom du tronçon/commune depuis le panneau
+const getPanneauDisplayName = (panneau: CommercialPanneau): string => {
+  const p = panneau as any;
+  const nom = p.nom || 'Sans nom';
+
+  const raw = String(p.dimension || '').trim();
+
+  const match = raw.match(
+    /(\d+(?:[.,]\d+)?)\s*[xX\u00d7*]\s*(\d+(?:[.,]\d+)?)/
+  );
+
+  if (!match) return nom;
+
+  const a = Number(match[1].replace(',', '.'));
+  const b = Number(match[2].replace(',', '.'));
+
+  if (a <= 0 || b <= 0) return nom;
+
+  return `${nom} (${a} x ${b})`;
+};
+
+
+
+// GDP_PANEL_FACE_TYPES_V1
+
+const PanneauFaceTypes = ({
+  panneau
+}: {
+  panneau: CommercialPanneau;
+}) => {
+
+  const types = new Set<string>();
+
+  for (const face of panneau.faces || []) {
+
+    const raw = String(face.type_face || '')
+      .trim()
+      .toUpperCase();
+
+    if (
+      !raw ||
+      raw === 'NON DÉFINI' ||
+      raw === 'NON DEFINI' ||
+      raw === 'N/A'
+    ) {
+      continue;
+    }
+
+    let recognized = false;
+
+    if (/TRIV|TRI.?VISION/.test(raw)) {
+      types.add('TRIV');
+      recognized = true;
+    }
+
+    if (/FIXE|FIXED/.test(raw)) {
+      types.add('FIXE');
+      recognized = true;
+    }
+
+    if (/\bLED\b/.test(raw)) {
+      types.add('LED');
+      recognized = true;
+    }
+
+    if (!recognized) {
+      types.add(raw);
+    }
+  }
+
+  const order = ['TRIV', 'FIXE', 'LED'];
+
+  const labels = [
+    ...order.filter(type => types.has(type)),
+    ...Array.from(types).filter(
+      type => !order.includes(type)
+    )
+  ];
+
+  if (!labels.length) {
+
+    return (
+      <span className="text-[10px] text-gray-400">
+        Type non renseigné
+      </span>
+    );
+  }
+
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1 max-w-full">
+
+      {labels.map(type => (
+
+        <span
+          key={type}
+          className={
+            'inline-flex items-center rounded px-1.5 py-0.5 ' +
+            'text-[9px] sm:text-[10px] font-bold leading-tight ' +
+            'border whitespace-nowrap ' +
+            (
+              type === 'TRIV'
+                ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                : type === 'LED'
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : type === 'FIXE'
+                    ? 'bg-slate-100 text-slate-700 border-slate-200'
+                    : 'bg-gray-50 text-gray-600 border-gray-200'
+            )
+          }
+        >
+          {type}
+        </span>
+
+      ))}
+
+    </span>
+  );
+};
+
+// END_GDP_PANEL_FACE_TYPES_V1
+
+
+const getPanneauTronconLabel = (panneau: CommercialPanneau): string => {
+  const p = panneau as any;
+
+  const adresse = String(p.adresse || '').trim();
+
+  const parts = adresse
+    .split('/')
+    .map((s: string) => s.trim())
+    .filter(Boolean);
+
+  const troncon = String(p.troncon || p.troncon_nom || '').trim()
+    || parts.find((s: string) => /^tron[c\u00e7]on\b/i.test(s))
+    || parts[0]
+    || '';
+
+  if (!troncon || /^adresse non/i.test(troncon)) {
+    return 'Tron\u00e7on non renseign\u00e9';
+  }
+
+  return /^tron[c\u00e7]on\b/i.test(troncon)
+    ? troncon
+    : `Tron\u00e7on ${troncon}`;
+};
+
+
+const dashboardPanelHasProblem = (panneau: CommercialPanneau): boolean => {
+  const p = panneau as any;
+
+  const etat = String(p.etatPanneau || p.etat || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+
+  return [
+    'en panne',
+    'panne',
+    'probleme',
+    'en probleme',
+    'hors service',
+    'defectueux'
+  ].includes(etat);
+};
+
+
+const normalizeDashboardValue = (value: unknown): string =>
+  String(value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[_-]/g, ' ')
+    .trim();
+
+const isDashboardBroken = (value: unknown): boolean => {
+  const status = normalizeDashboardValue(value);
+
+  return [
+    'panne',
+    'en panne',
+    'probleme',
+    'en probleme',
+    'hors service',
+    'defectueux'
+  ].includes(status);
+};
+
+const hasDashboardImageValue = (value: unknown): boolean => {
+
+  if (Array.isArray(value)) {
+    return value.some(hasDashboardImageValue);
+  }
+
+  if (value && typeof value === 'object') {
+    const image = value as Record<string, unknown>;
+
+    return [
+      image.url,
+      image.path,
+      image.image_url,
+      image.photo_url,
+      image.filename,
+      image.chemin
+    ].some(hasDashboardImageValue);
+  }
+
+  if (typeof value !== 'string') return false;
+
+  const text = value.trim();
+
+  if (!text || [
+    'null', 'undefined', '[]', '{}', 'n/a', 'false', '0'
+  ].includes(text.toLowerCase())) {
+    return false;
+  }
+
+  if (text.startsWith('[') || text.startsWith('{')) {
+    try {
+      return hasDashboardImageValue(JSON.parse(text));
+    } catch {
+      return false;
+    }
+  }
+
+  return /\.(jpg|jpeg|png|webp|gif|avif)(\?|$)/i.test(text)
+    || /^data:image\//i.test(text);
+};
+
+
+const hasDashboardDisplayImage = (
+  face: CommercialFace
+): boolean => {
+
+  const f = face as any;
+  const r = f.reservation;
+
+  if (!r || typeof r !== 'object') return false;
+
+  const photo = String(
+    r.photoCampagneUrl ?? ''
+  ).trim();
+
+  return photo.length > 0 &&
+    ![
+      'null',
+      'undefined',
+      'false',
+      '0',
+      '[]',
+      '{}',
+      'n/a'
+    ].includes(photo.toLowerCase());
+};
+
+
+
+const isDashboardCurrentReservation = (
+  face: CommercialFace
+): boolean => {
+
+  const f = face as any;
+  const r = f.reservation;
+
+  if (!r) return false;
+
+  const statut = normalizeDashboardValue(
+    r.statut || r.status || ''
+  );
+
+  if (/annul|expir|termin|rejet|refus/.test(statut)) {
+    return false;
+  }
+
+  const diffusion = normalizeDashboardValue(
+    r.statut_diffusion || f.statut_diffusion || ''
+  );
+
+  if (diffusion && diffusion !== 'active') {
+    return false;
+  }
+
+  const debut = String(
+    f.date_debut ||
+    r.date_debut ||
+    r.date_debut_campagne ||
+    ''
+  ).slice(0, 10);
+
+  const fin = String(
+    f.date_fin ||
+    r.date_fin ||
+    r.date_fin_campagne ||
+    ''
+  ).slice(0, 10);
+
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Kinshasa',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).formatToParts(new Date());
+
+  const get = (name: string) =>
+    parts.find(p => p.type === name)?.value || '';
+
+  const today =
+    get('year') + '-' +
+    get('month') + '-' +
+    get('day');
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(debut)) {
+    return false;
+  }
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fin)) {
+    return false;
+  }
+
+  return debut <= today && today <= fin;
+};
+
+
+
+const dashboardFaceHasProblem = (
+  face: CommercialFace
+): boolean => {
+
+  const f = face as any;
+
+  const flag = String(f.a_probleme ?? '')
+    .trim()
+    .toLowerCase();
+
+  return flag === '1'
+    || flag === 'true'
+    || isDashboardBroken(f.etat)
+    || isDashboardBroken(f.statut);
+};
+
+
+const CampaignPhotoPreview = ({
+  url,
+  name
+}: {
+  url: string;
+  name: string;
+}) => {
+
+  const [open, setOpen] = React.useState(false);
+  const [failed, setFailed] = React.useState(false);
+  const [downloading, setDownloading] = React.useState(false);
+  const [downloadError, setDownloadError] = React.useState('');
+
+  React.useEffect(() => {
+    setFailed(false);
+    setOpen(false);
+    setDownloadError('');
+  }, [url]);
+
+  React.useEffect(() => {
+
+    if (!open) return;
+
+    const previousOverflow = document.body.style.overflow;
+
+    document.body.style.overflow = 'hidden';
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpen(false);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+
+  }, [open]);
+
+  const downloadPhoto = async (
+    event: React.MouseEvent
+  ) => {
+
+    event.stopPropagation();
+
+    if (downloading) return;
+
+    setDownloading(true);
+    setDownloadError('');
+
+    try {
+
+      const response = await fetch(url, {
+        credentials: 'same-origin'
+      });
+
+      if (!response.ok) {
+        throw new Error('HTTP ' + response.status);
+      }
+
+      const blob = await response.blob();
+
+      if (!blob.type.startsWith('image/')) {
+        throw new Error('Fichier image invalide');
+      }
+
+      const extension =
+        blob.type.split('/')[1]?.split('+')[0] || 'jpg';
+
+      const safeName = name
+        .replace(/[^a-zA-Z0-9_-]/g, '_')
+        .slice(0, 100);
+
+      const objectUrl = URL.createObjectURL(blob);
+
+      const link = document.createElement('a');
+
+      link.href = objectUrl;
+      link.download =
+        'campagne-' + safeName + '.' + extension;
+
+      document.body.appendChild(link);
+
+      link.click();
+      link.remove();
+
+      setTimeout(() => {
+        URL.revokeObjectURL(objectUrl);
+      }, 30000);
+
+    } catch {
+
+      setDownloadError(
+        'Téléchargement indisponible. Ouvrez la photo originale.'
+      );
+
+    } finally {
+
+      setDownloading(false);
+    }
+  };
+
+  if (!url) return null;
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={(event) => {
+          event.stopPropagation();
+          setOpen(true);
+        }}
+        title="Agrandir la photo"
+        aria-label="Agrandir la photo de campagne"
+        className="group relative shrink-0 w-16 h-14 sm:w-20 sm:h-16 xl:w-24 xl:h-16 overflow-hidden rounded-lg border border-gray-200 bg-gray-100 hover:ring-2 hover:ring-blue-400 transition-colors focus-visible:ring-2 focus-visible:ring-blue-500"
+      >
+
+        {!failed ? (
+          <img
+            src={url}
+            alt="Photo de campagne"
+            loading="lazy"
+            decoding="async"
+            onError={() => setFailed(true)}
+            className="w-full h-full object-cover"
+          />
+        ) : (
+          <span className="flex h-full items-center justify-center text-[10px] text-gray-500">
+            Photo
+          </span>
+        )}
+
+        <span className="absolute bottom-0 right-0 bg-black/60 text-white text-xs px-1.5 py-0.5 rounded-tl-md">
+          &#128269;
+        </span>
+
+      </button>
+
+      {open && typeof document !== 'undefined' &&
+        createPortal(
+
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Photo de campagne"
+            onClick={() => setOpen(false)}
+            className="fixed inset-0 z-[9999] bg-black/90 flex items-center justify-center p-2 sm:p-5 overflow-y-auto"
+          >
+
+            <div
+              className="w-full max-w-6xl min-w-0 flex flex-col items-center gap-3"
+              onClick={(event) => event.stopPropagation()}
+            >
+
+              <div className="w-full flex items-center justify-between gap-3 text-white">
+
+                <p className="min-w-0 text-xs sm:text-sm font-semibold truncate">
+                  {name}
+                </p>
+
+                <button
+                  type="button"
+                  aria-label="Fermer la photo"
+                  onClick={() => setOpen(false)}
+                  className="shrink-0 w-11 h-11 flex items-center justify-center rounded-full bg-white/10 hover:bg-white/20 text-white text-2xl"
+                >
+                  &#10005;
+                </button>
+
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                aria-label="Fermer l'image agrandie"
+                className="w-full min-w-0 flex items-center justify-center cursor-zoom-out"
+              >
+
+                <img
+                  src={url}
+                  alt={name}
+                  className="block max-w-full w-auto h-auto max-h-[65dvh] sm:max-h-[75dvh] object-contain rounded-lg shadow-2xl"
+                />
+
+              </button>
+
+              <div className="flex flex-wrap justify-center items-center gap-2 w-full">
+
+                <button
+                  type="button"
+                  disabled={downloading}
+                  onClick={downloadPhoto}
+                  className="min-h-[44px] rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-semibold text-sm px-5 py-3 transition-colors"
+                >
+                  &#8681; {downloading
+                    ? 'Téléchargement...'
+                    : 'Télécharger la photo'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setOpen(false)}
+                  className="min-h-[44px] rounded-xl bg-white/10 hover:bg-white/20 text-white px-5 py-3 text-sm font-semibold"
+                >
+                  Fermer
+                </button>
+
+              </div>
+
+              {downloadError && (
+                <div className="text-center text-xs text-white/80">
+                  <p>{downloadError}</p>
+                  <a
+                    href={url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline text-blue-300"
+                  >
+                    Ouvrir la photo originale
+                  </a>
+                </div>
+              )}
+
+              <p className="text-xs text-white/50 text-center">
+                Cliquez sur la photo pour la fermer.
+              </p>
+
+            </div>
+
+          </div>,
+
+          document.body
+        )
+      }
+
+    </>
+  );
+};
+
 const getTroncon = (panneau: CommercialPanneau): string => {
   const p = panneau as any;
 
@@ -142,7 +725,8 @@ const getDimensionRawLabel = (face: CommercialFace): string => {
   return '';
 };
 
-export function PanneauxTable({ panneaux, onFaceClick, onReserveClick, loading = false }: PanneauxTableProps) {
+export function PanneauxTable({
+  dashboardStatus = 'all', panneaux: allPanneaux, onFaceClick, onReserveClick, loading = false }: PanneauxTableProps & { dashboardStatus?: 'all' | 'libre' | 'reserve' | 'affiche' | 'panne' }) {
   const [expandedPanneaux, setExpandedPanneaux] = useState<Set<string>>(new Set());
   const [, setCurrentTime] = useState(new Date());
   const { addItem, removeItem, isInCart, items } = useCart();
@@ -171,6 +755,68 @@ export function PanneauxTable({ panneaux, onFaceClick, onReserveClick, loading =
     if (face.reservation) return 'Réservé';
     return 'Libre';
   };
+  const matchesDashboardFace = (face: CommercialFace): boolean => {
+    if (dashboardStatus === 'all') return true;
+
+    if (dashboardStatus === 'panne') {
+      return dashboardFaceHasProblem(face);
+    }
+
+    const status = String(getComputedStatus(face) || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[_-]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    if (dashboardStatus === 'libre') {
+      return [
+        'libre',
+        'disponible'
+      ].includes(status);
+    }
+
+    if (dashboardStatus === 'reserve') {
+      return [
+        'reserve',
+        'reservee',
+        'reservation',
+        'en reservation',
+        'en attente de validation',
+        'reservation en attente',
+        'en attente'
+      ].includes(status);
+    }
+
+    if (dashboardStatus === 'affiche') {
+      return [
+        'affiche',
+        'affichee',
+        'affichage',
+        'en affichage',
+        'en cours d affichage',
+        "en cours d'affichage",
+        'en cours de diffusion',
+        'en diffusion'
+      ].includes(status);
+    }
+
+    return false;
+  };
+
+  const panneaux = (
+    dashboardStatus === 'all' ||
+    dashboardStatus === 'panne' ||
+    dashboardStatus === 'affiche'
+  )
+    ? allPanneaux
+    : allPanneaux.filter(panneau =>
+        (
+        (panneau.faces || []).some(matchesDashboardFace)
+      )
+      );
+
 
   const getStatusColor = (statut: string): string => {
     switch (statut) {
@@ -240,12 +886,39 @@ export function PanneauxTable({ panneaux, onFaceClick, onReserveClick, loading =
     } catch { return date; }
   };
 
-  const formatDateShort = (date: string | null): string => {
-    if (!date) return '-';
-    try {
-      return new Date(date).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' });
-    } catch { return date; }
-  };
+  const formatDateShort = (value: unknown): string => {
+
+  if (!value) return '-';
+
+  const raw = String(value).trim();
+
+  // Dates MySQL : YYYY-MM-DD ou YYYY-MM-DD HH:mm:ss
+
+  const match = raw.match(
+    /^(\d{4})-(\d{2})-(\d{2})(?:$|[T ])/
+  );
+
+  if (match) {
+
+    if (match[1] === '0000') return '-';
+
+    return match[3] + '/' + match[2] + '/' + match[1];
+  }
+
+  const date = new Date(raw);
+
+  if (Number.isNaN(date.getTime())) {
+    return '-';
+  }
+
+  return new Intl.DateTimeFormat('fr-FR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    timeZone: 'Africa/Kinshasa'
+  }).format(date);
+
+};
 
   const getDuration = (d1: string | null, d2: string | null): number | null => {
     if (!d1 || !d2) return null;
@@ -385,8 +1058,372 @@ export function PanneauxTable({ panneaux, onFaceClick, onReserveClick, loading =
     </div>
   );
 
-  return (
-    <div className="flex flex-col h-full bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
+  
+  const renderSpecialStatusList = () => {
+
+    const brokenMode = dashboardStatus === 'panne';
+    const reservedMode = dashboardStatus === 'reserve';
+
+    const groups = new Map<string, Array<{
+      panneau: CommercialPanneau;
+      panelBroken: boolean;
+      faces: Array<{
+        face: CommercialFace;
+        index: number;
+      }>;
+    }>>();
+
+    for (const panneau of allPanneaux) {
+
+      const p = panneau as any;
+
+      const panelBroken =
+        isDashboardBroken(p.etatPanneau) ||
+        isDashboardBroken(p.etat);
+
+      const selectedFaces = (panneau.faces || [])
+        .map((face, index) => ({ face, index }))
+        .filter(({ face }) => {
+
+          const f = face as any;
+
+          if (brokenMode) {
+            return dashboardFaceHasProblem(face);
+          }
+
+          if (reservedMode) {
+            return matchesDashboardFace(face);
+          }
+
+          return !panelBroken && !dashboardFaceHasProblem(face)
+            && isDashboardCurrentReservation(face)
+            && hasDashboardDisplayImage(face);
+        });
+
+      if (
+        selectedFaces.length === 0 &&
+        !(brokenMode && panelBroken)
+      ) {
+        continue;
+      }
+
+      const troncon = getTroncon(panneau);
+
+      if (!groups.has(troncon)) {
+        groups.set(troncon, []);
+      }
+
+      groups.get(troncon)!.push({
+        panneau,
+        panelBroken,
+        faces: selectedFaces
+      });
+    }
+
+    const sortedGroups = Array.from(groups.entries())
+      .sort((a, b) => a[0].localeCompare(b[0], 'fr'));
+
+    return (
+      <div className="w-full min-w-0 bg-white rounded-xl border border-gray-200 overflow-hidden">
+
+        <div className="px-3 py-2 border-b border-gray-200 flex items-center justify-between gap-2">
+          <span className={
+            'font-bold text-sm ' +
+            (brokenMode
+    ? 'text-red-700'
+    : reservedMode
+      ? 'text-amber-700'
+      : 'text-blue-700')
+          }>
+            {brokenMode
+    ? 'Panneaux en panne'
+    : reservedMode
+      ? 'Panneaux réservés'
+      : 'Panneaux affichés'}
+          </span>
+
+          <span className="text-xs text-gray-500">
+            {sortedGroups.reduce(
+              (total, [, items]) => total + items.length, 0
+            )} panneau(x)
+          </span>
+        </div>
+
+        {sortedGroups.length === 0 && (
+          <div className="p-8 text-center text-sm text-gray-500">
+            Aucun panneau correspondant.
+          </div>
+        )}
+
+        {sortedGroups.map(([troncon, items]) => (
+
+          <section key={troncon} className="w-full min-w-0">
+
+            <div className="bg-amber-100 text-amber-900 border-y border-amber-300 px-3 py-2 flex items-center justify-between gap-2">
+              <span className="text-xs sm:text-sm font-black uppercase break-words min-w-0">
+                &#128205; {troncon}
+              </span>
+
+              <span className="shrink-0 text-xs font-bold">
+                {items.length} panneau(x)
+              </span>
+            </div>
+
+            {items.map(({ panneau, panelBroken, faces }) => {
+
+              const p = panneau as any;
+
+              return (
+                <article
+                  key={String(p.idPan || p.id_panneau || p.nom)}
+                  className="border-b border-gray-200"
+                >
+
+                  <div className="px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+
+                    <div className="min-w-0 flex-1">
+                      <p className="font-bold text-xs sm:text-sm text-gray-900 break-words">
+                        {getPanneauDisplayName(panneau)}
+                      </p>
+
+                      <p className="text-[11px] text-gray-500 break-words">
+                        <PanneauFaceTypes panneau={panneau} />
+                      </p>
+                    </div>
+
+                    <span className={
+                      'rounded-lg px-2 py-1 text-xs font-bold ' +
+                      (brokenMode
+                        ? 'bg-red-50 text-red-700'
+    : reservedMode
+      ? 'bg-amber-50 text-amber-700'
+      : 'bg-blue-50 text-blue-700')
+                    }>
+                      {faces.length} {brokenMode
+                        ? 'face(s) en panne'
+    : reservedMode
+      ? 'face(s) réservée(s)'
+      : 'face(s) affichée(s)'}
+                    </span>
+
+                  </div>
+
+                  {brokenMode && panelBroken && (
+
+                    <div className="mx-2 mb-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+
+                      <p className="font-bold">
+                        Panneau entier en panne
+                      </p>
+
+                      <p className="mt-1 break-words">
+                        Raison : {p.raison_probleme || 'Non renseign\u00e9e'}
+                      </p>
+
+                      {p.date_probleme && (
+                        <p className="text-xs mt-1">
+                          Depuis : {formatDateShort(p.date_probleme)}
+                        </p>
+                      )}
+
+                    </div>
+                  )}
+
+                  {faces.map(({ face, index }) => {
+
+                    const f = face as any;
+                    const r = f.reservation || {};
+
+                    const dateDebut = f.date_debut || r.date_debut;
+                    const dateFin = f.date_fin || r.date_fin;
+
+                    return (
+                      <div
+                        key={String(f.id_face ?? index)}
+                        className="mx-2 mb-2 bg-gray-50 border border-gray-200 rounded-lg p-2 sm:p-3"
+                      >
+
+                        <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2 sm:gap-3">
+
+                          <div className="min-w-0">
+                            <p className="text-[10px] text-gray-500 uppercase">
+                              Face
+                            </p>
+
+                            <p className="text-xs font-bold text-gray-800">
+                              F{index + 1}
+                            </p>
+                          </div>
+
+                          <div className="min-w-0">
+                            <p className="text-[10px] text-gray-500 uppercase">
+                              Sens
+                            </p>
+
+                            <p className="text-xs font-semibold break-words">
+                              {face.orientation || 'Non renseign\u00e9'}
+                            </p>
+                          </div>
+
+                          {brokenMode ? (
+
+                            <div className="col-span-2 sm:col-span-3 xl:col-span-4 min-w-0">
+
+                              <p className="text-[10px] font-bold text-red-600 uppercase">
+                                Raison du problème
+                              </p>
+
+                              <p className="text-sm font-medium text-red-800 whitespace-pre-wrap break-words">
+                                {f.raison_probleme || 'Non renseign\u00e9e'}
+                              </p>
+
+                              {f.date_probleme && (
+                                <p className="text-xs text-gray-500 mt-1">
+                                  Depuis : {formatDateShort(f.date_probleme)}
+                                </p>
+                              )}
+
+                            </div>
+
+                          ) : (
+
+                            <>
+
+                              <div className="min-w-0">
+                                <p className="text-[10px] text-gray-500 uppercase">
+                                  Agent commercial
+                                </p>
+                                <p className="text-xs font-semibold break-words">
+                                  {getCommercialFullName(face)}
+                                </p>
+                              </div>
+
+                              <div className="min-w-0">
+                                <p className="text-[10px] text-gray-500 uppercase">
+                                  Client
+                                </p>
+                                <p className="text-xs font-semibold break-words">
+                                  {getClientFullName(face)}
+                                </p>
+                              </div>
+
+                              <div>
+                                <p className="text-[10px] text-gray-500 uppercase">
+                                  Date de début
+                                </p>
+                                <p className="text-xs font-semibold">
+                                  {dateDebut ? formatDateShort(dateDebut) : '-'}
+                                </p>
+                              </div>
+
+                              <div>
+                                <p className="text-[10px] text-gray-500 uppercase">
+                                  Échéance
+                                </p>
+                                <p className="text-xs font-bold text-blue-700">
+                                  {dateFin ? formatDateShort(dateFin) : '-'}
+                                </p>
+                              </div>
+
+                            </>
+                          )}
+
+                        </div>
+
+                        
+
+{!brokenMode && (
+  <div className="mt-2 pt-2 border-t border-gray-200 flex items-center justify-between gap-2 min-w-0">
+
+    <div className="min-w-0 flex-1">
+
+      <p className={
+        'text-xs font-bold ' +
+        (reservedMode
+          ? 'text-amber-700'
+          : 'text-emerald-700')
+      }>
+        {reservedMode
+          ? 'Réservation'
+          : 'Affichage en cours'}
+      </p>
+
+      <p className="text-[10px] text-gray-500">
+        {hasDashboardDisplayImage(face)
+          ? 'Cliquez pour agrandir la photo'
+          : 'Photo non disponible'}
+      </p>
+
+    </div>
+
+    <div className="shrink-0 flex flex-col items-center gap-1.5">
+
+      {reservedMode && (
+        <span className="text-[10px] sm:text-xs font-bold text-center leading-tight px-2 py-1.5 rounded-md border border-amber-200 bg-amber-50 text-amber-700">
+
+          &#128424; En cours d'impression
+
+        </span>
+      )}
+
+      {hasDashboardDisplayImage(face) ? (
+
+        <CampaignPhotoPreview
+          url={String(r.photoCampagneUrl || '')}
+          name={
+            String(p.nom || 'Panneau') +
+            '-F' + (index + 1)
+          }
+        />
+
+      ) : (
+
+        <div className="w-20 h-16 sm:w-24 sm:h-20 rounded-lg border border-dashed border-gray-300 bg-gray-100 flex flex-col items-center justify-center gap-1 text-gray-400">
+
+          <span className="text-xl">
+            &#128247;
+          </span>
+
+          <span className="text-[10px] text-center">
+            Sans photo
+          </span>
+
+        </div>
+
+      )}
+
+    </div>
+
+  </div>
+)}
+
+
+
+                      </div>
+                    );
+                  })}
+
+                </article>
+              );
+            })}
+
+          </section>
+        ))}
+
+      </div>
+    );
+  };
+
+  if (
+    dashboardStatus === 'panne' ||
+    dashboardStatus === 'affiche' ||
+    dashboardStatus === 'reserve'
+  ) {
+    return renderSpecialStatusList();
+  }
+
+return (
+    <div className="flex flex-col h-full w-full min-w-0 max-w-full bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
       
       {/* BANDEAU D'INFO (Compact) */}
       <div className="shrink-0 border-b border-gray-200 bg-gradient-to-b from-white to-gray-50 px-3 sm:px-4 py-1.5 sm:py-2">
@@ -444,8 +1481,8 @@ export function PanneauxTable({ panneaux, onFaceClick, onReserveClick, loading =
                       >
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="text-sm font-bold text-gray-900 truncate">
-                              {panneau.nom || 'Sans nom'}
+                            <span className="text-sm font-bold text-gray-900 whitespace-normal break-words">
+                              {getPanneauDisplayName(panneau)}
                             </span>
                             {hasAnyProblem && (
                               <span className="px-1.5 py-0.5 bg-red-600 text-white text-[10px] font-bold rounded-full flex items-center gap-1">
@@ -454,7 +1491,7 @@ export function PanneauxTable({ panneaux, onFaceClick, onReserveClick, loading =
                             )}
                           </div>
                           <div className="text-[11px] text-gray-500 mt-0.5 flex items-center gap-1">
-                            <span className="truncate">{panneau.adresse || 'Adresse non définie'}</span>
+                            <span className="whitespace-normal break-words"><PanneauFaceTypes panneau={panneau} /></span>
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
@@ -471,6 +1508,8 @@ export function PanneauxTable({ panneaux, onFaceClick, onReserveClick, loading =
                       {isExpanded && (
                         <div className="bg-gray-50 px-2 py-2 space-y-2 border-t border-gray-100">
                           {faces.map((face, idx) => {
+                              if (!matchesDashboardFace(face)) return null;
+
                             const computedStatus = getComputedStatus(face);
                             const faceHasProblem = hasProblem(face);
                             const isPending = isReservationPending(face.reservation);
@@ -566,20 +1605,20 @@ export function PanneauxTable({ panneaux, onFaceClick, onReserveClick, loading =
       {/* ============================================ */}
       {/* VUE DESKTOP (Groupée par commune)              */}
       {/* ============================================ */}
-      <div className="hidden lg:flex flex-col flex-1 min-h-0">
-        <div className="overflow-auto flex-1 min-h-0">
+      <div className="hidden lg:flex flex-col flex-1 min-h-0 min-w-0 w-full">
+        <div className="overflow-auto flex-1 min-h-0 min-w-0 w-full max-w-full">
           <table className="w-full min-w-[1300px] border-collapse table-auto">
             <colgroup>
-              <col className="w-[240px]" /> {/* Panneau / Adresse */}
-              <col className="w-[60px]" />  {/* Faces */}
-              <col className="w-[240px]" /> {/* Actions */}
-              <col className="w-[130px]" /> {/* Type */}
-              <col className="w-[110px]" /> {/* Orient. */}
-              <col className="w-[140px]" /> {/* Dimension */}
-              <col className="w-[180px]" /> {/* Client */}
-              <col className="w-[170px]" /> {/* Commercial */}
-              <col className="w-[190px]" /> {/* Période */}
-              <col className="w-[130px]" /> {/* Statut */}
+              <col className="w-[240px]" />{/* Panneau / Adresse */}
+              <col className="w-[60px]" />{/* Faces */}
+              <col className="w-[240px]" />{/* Actions */}
+              <col className="w-[130px]" />{/* Type */}
+              <col className="w-[110px]" />{/* Orient. */}
+              <col className="w-[140px]" />{/* Dimension */}
+              <col className="w-[180px]" />{/* Client */}
+              <col className="w-[170px]" />{/* Commercial */}
+              <col className="w-[190px]" />{/* Période */}
+              <col className="w-[130px]" />{/* Statut */}
             </colgroup>
             <thead className="sticky top-0 z-30 shadow-sm">
               <tr className="bg-gray-100 border-b border-gray-200">
@@ -648,7 +1687,7 @@ export function PanneauxTable({ panneaux, onFaceClick, onReserveClick, loading =
                       const panneauKey = getPanneauKey(panneau);
                       const isExpanded = expandedPanneaux.has(panneauKey);
                       const hasAnyProblem = faces.some((f) => hasProblem(f));
-                      const panneauStatus = faces.length > 0 ? getComputedStatus(faces[0]) : 'Libre';
+                      const panneauStatus = faces.length > 0 ? getComputedStatus(faces.find(matchesDashboardFace) ?? faces[0]) : 'Libre';
 
                       return (
                         <React.Fragment key={panneauKey}>
@@ -658,11 +1697,11 @@ export function PanneauxTable({ panneaux, onFaceClick, onReserveClick, loading =
                           >
                             <td className="px-3 xl:px-4 py-2 sticky left-0 z-10 bg-white border-r border-gray-100">
                               <div className="flex items-center gap-2">
-                                <span className="text-xs xl:text-sm 2xl:text-base font-bold text-gray-900 truncate">{panneau.nom || 'Sans nom'}</span>
+                                <span className="text-xs xl:text-sm 2xl:text-base font-bold text-gray-900 whitespace-normal break-words">{getPanneauDisplayName(panneau)}</span>
                                 <span className="text-gray-400 text-[10px] flex-shrink-0">{isExpanded ? '▼' : '▶'}</span>
                               </div>
-                              <div className="text-[11px] xl:text-xs text-gray-500 mt-0.5 truncate">
-                                📍 {panneau.adresse || 'Adresse non définie'}
+                              <div className="text-[11px] xl:text-xs text-gray-500 mt-0.5 whitespace-normal break-words">
+                                <PanneauFaceTypes panneau={panneau} />
                               </div>
                             </td>
                             <td className="px-2 py-2 text-center text-xs xl:text-sm font-bold text-gray-700 border-r border-gray-100">{faces.length}</td>
@@ -674,6 +1713,8 @@ export function PanneauxTable({ panneaux, onFaceClick, onReserveClick, loading =
                           </tr>
 
                           {isExpanded && faces.map((face, idx) => {
+                              if (!matchesDashboardFace(face)) return null;
+
                             const computedStatus = getComputedStatus(face);
                             const faceHasProblem = hasProblem(face);
                             const isPending = isReservationPending(face.reservation);

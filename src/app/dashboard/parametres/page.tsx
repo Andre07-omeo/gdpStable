@@ -435,18 +435,7 @@ export default function ParametresPage() {
                     e.target.value ? Number(e.target.value) : ''
                   )
                 }
-                className="
-                  w-full appearance-none 
-                  px-2.5 xs:px-3 sm:px-4 
-                  py-2 xs:py-2.5 sm:py-3 
-                  pr-8 xs:pr-9 sm:pr-10
-                  rounded-lg sm:rounded-xl 
-                  border border-gray-200 
-                  focus:border-blue-500 focus:ring-2 focus:ring-blue-100
-                  outline-none 
-                  text-[11px] xs:text-xs sm:text-base 
-                  transition bg-white font-medium
-                "
+                className="w-full appearance-none px-2.5 xs:px-3 sm:px-4 py-2 xs:py-2.5 sm:py-3 pr-8 xs:pr-9 sm:pr-10 rounded-lg sm:rounded-xl border border-gray-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none text-[11px] xs:text-xs sm:text-base transition bg-white font-medium"
               >
                 <option value="">— Choisir un panneau —</option>
                 {panneaux.map((p) => (
@@ -515,15 +504,7 @@ export default function ParametresPage() {
                 <button
                   onClick={addLine}
                   disabled={availableFaces.length === 0}
-                  className="
-                    inline-flex items-center gap-1.5 
-                    px-3 sm:px-4 py-1.5 sm:py-2 
-                    rounded-lg 
-                    bg-blue-600 hover:bg-blue-700 text-white 
-                    text-[11px] xs:text-xs sm:text-sm font-semibold 
-                    transition 
-                    disabled:opacity-50 disabled:cursor-not-allowed
-                  "
+                  className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] xs:text-xs sm:text-sm font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Plus size={12} />
                   Ajouter une réservation
@@ -558,17 +539,7 @@ export default function ParametresPage() {
                   availableFaces.length === 0 ||
                   lines.some((l) => l.id_face === '')
                 }
-                className="
-                  mt-2.5 sm:mt-3 w-full 
-                  flex items-center justify-center gap-1.5 
-                  px-3 sm:px-4 py-2 sm:py-2.5 
-                  rounded-lg 
-                  border-2 border-dashed border-blue-300 
-                  text-blue-600 hover:bg-blue-50 hover:border-blue-400 
-                  text-[11px] xs:text-xs sm:text-sm font-semibold 
-                  transition 
-                  disabled:opacity-40 disabled:cursor-not-allowed
-                "
+                className="mt-2.5 sm:mt-3 w-full flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 sm:py-2.5 rounded-lg border-2 border-dashed border-blue-300 text-blue-600 hover:bg-blue-50 hover:border-blue-400 text-[11px] xs:text-xs sm:text-sm font-semibold transition disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <Plus size={12} />
                 {availableFaces.length === 0
@@ -585,15 +556,7 @@ export default function ParametresPage() {
             <button
               onClick={() => router.back()}
               disabled={saving}
-              className="
-                w-full xs:w-auto 
-                px-3 sm:px-4 py-2 sm:py-2.5 
-                rounded-lg sm:rounded-xl 
-                border border-gray-200 text-gray-700 
-                font-semibold text-[11px] xs:text-xs sm:text-sm 
-                hover:bg-gray-50 transition 
-                disabled:opacity-50
-              "
+              className="w-full xs:w-auto px-3 sm:px-4 py-2 sm:py-2.5 rounded-lg sm:rounded-xl border border-gray-200 text-gray-700 font-semibold text-[11px] xs:text-xs sm:text-sm hover:bg-gray-50 transition disabled:opacity-50"
             >
               Annuler
             </button>
@@ -738,16 +701,7 @@ function LineCard({
                   id_face: e.target.value ? Number(e.target.value) : '',
                 })
               }
-              className="
-                w-full appearance-none 
-                px-2.5 sm:px-3 py-1.5 sm:py-2 pr-7 sm:pr-9 
-                rounded-lg 
-                border border-gray-200 
-                focus:border-blue-500 focus:ring-2 focus:ring-blue-100 
-                outline-none 
-                text-[11px] xs:text-xs sm:text-sm 
-                bg-white
-              "
+              className="w-full appearance-none px-2.5 sm:px-3 py-1.5 sm:py-2 pr-7 sm:pr-9 rounded-lg border border-gray-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none text-[11px] xs:text-xs sm:text-sm bg-white"
             >
               <option value="">— Choisir une face —</option>
               {faceOptions.map((f) => (
@@ -820,16 +774,7 @@ function LineCard({
                           : '',
                       })
                     }
-                    className="
-                      w-full appearance-none 
-                      px-2.5 sm:px-3 py-1.5 sm:py-2 pr-7 sm:pr-9 
-                      rounded-lg 
-                      border border-gray-200 
-                      focus:border-blue-500 focus:ring-2 focus:ring-blue-100 
-                      outline-none 
-                      text-[11px] xs:text-xs sm:text-sm 
-                      bg-white
-                    "
+                    className="w-full appearance-none px-2.5 sm:px-3 py-1.5 sm:py-2 pr-7 sm:pr-9 rounded-lg border border-gray-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none text-[11px] xs:text-xs sm:text-sm bg-white"
                   >
                     <option value="">— Choisir un client —</option>
                     {clients.map((c) => (
@@ -872,15 +817,7 @@ function LineCard({
                 onChange={(e) =>
                   onUpdateNewClient({ raison_sociale: e.target.value })
                 }
-                className="
-                  w-full px-2.5 sm:px-3 py-1.5 sm:py-2 
-                  rounded-lg 
-                  border border-gray-200 
-                  focus:border-blue-500 focus:ring-2 focus:ring-blue-100 
-                  outline-none 
-                  text-[11px] xs:text-xs sm:text-sm 
-                  bg-white
-                "
+                className="w-full px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg border border-gray-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none text-[11px] xs:text-xs sm:text-sm bg-white"
               />
               <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
                 <input
@@ -890,15 +827,7 @@ function LineCard({
                   onChange={(e) =>
                     onUpdateNewClient({ telephone: e.target.value })
                   }
-                  className="
-                    w-full px-2.5 sm:px-3 py-1.5 sm:py-2 
-                    rounded-lg 
-                    border border-gray-200 
-                    focus:border-blue-500 focus:ring-2 focus:ring-blue-100 
-                    outline-none 
-                    text-[11px] xs:text-xs sm:text-sm 
-                    bg-white
-                  "
+                  className="w-full px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg border border-gray-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none text-[11px] xs:text-xs sm:text-sm bg-white"
                 />
                 <input
                   type="text"
@@ -907,15 +836,7 @@ function LineCard({
                   onChange={(e) =>
                     onUpdateNewClient({ ville: e.target.value })
                   }
-                  className="
-                    w-full px-2.5 sm:px-3 py-1.5 sm:py-2 
-                    rounded-lg 
-                    border border-gray-200 
-                    focus:border-blue-500 focus:ring-2 focus:ring-blue-100 
-                    outline-none 
-                    text-[11px] xs:text-xs sm:text-sm 
-                    bg-white
-                  "
+                  className="w-full px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg border border-gray-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none text-[11px] xs:text-xs sm:text-sm bg-white"
                 />
               </div>
             </div>
@@ -936,17 +857,7 @@ function LineCard({
                 type="date"
                 value={line.date_debut}
                 onChange={(e) => onUpdate({ date_debut: e.target.value })}
-                className="
-                  w-full px-1.5 xs:px-2 sm:px-3 
-                  py-1.5 sm:py-2 
-                  rounded-lg 
-                  border border-gray-200 
-                  focus:border-blue-500 focus:ring-2 focus:ring-blue-100 
-                  outline-none 
-                  text-[10px] xs:text-[11px] sm:text-sm 
-                  bg-white
-                  min-w-0
-                "
+                className="w-full px-1.5 xs:px-2 sm:px-3 py-1.5 sm:py-2 rounded-lg border border-gray-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none text-[10px] xs:text-[11px] sm:text-sm bg-white min-w-0"
               />
             </div>
             <div>
@@ -957,17 +868,7 @@ function LineCard({
                 type="date"
                 value={line.date_fin}
                 onChange={(e) => onUpdate({ date_fin: e.target.value })}
-                className="
-                  w-full px-1.5 xs:px-2 sm:px-3 
-                  py-1.5 sm:py-2 
-                  rounded-lg 
-                  border border-gray-200 
-                  focus:border-blue-500 focus:ring-2 focus:ring-blue-100 
-                  outline-none 
-                  text-[10px] xs:text-[11px] sm:text-sm 
-                  bg-white
-                  min-w-0
-                "
+                className="w-full px-1.5 xs:px-2 sm:px-3 py-1.5 sm:py-2 rounded-lg border border-gray-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none text-[10px] xs:text-[11px] sm:text-sm bg-white min-w-0"
               />
             </div>
           </div>
@@ -979,15 +880,7 @@ function LineCard({
           placeholder="Notes (optionnel)"
           value={line.notes}
           onChange={(e) => onUpdate({ notes: e.target.value })}
-          className="
-            w-full px-2.5 sm:px-3 py-1.5 sm:py-2 
-            rounded-lg 
-            border border-gray-200 
-            focus:border-blue-500 focus:ring-2 focus:ring-blue-100 
-            outline-none 
-            text-[11px] xs:text-xs sm:text-sm 
-            bg-white
-          "
+          className="w-full px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg border border-gray-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none text-[11px] xs:text-xs sm:text-sm bg-white"
         />
       </div>
     </div>

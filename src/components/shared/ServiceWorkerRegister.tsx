@@ -66,11 +66,17 @@ export default function ServiceWorkerRegister() {
       return;
     }
 
+    let gdpDisposed = false;
+
+    let gdpUpdateTimer: ReturnType<typeof setInterval> | undefined;
+
     const registerSW = async () => {
       try {
         const registration = await navigator.serviceWorker.register('/sw.js', {
           scope: '/',
         });
+
+        if (gdpDisposed) return;
 
         console.log('[SW] ✅ Enregistré, scope:', registration.scope);
 
@@ -80,10 +86,14 @@ export default function ServiceWorkerRegister() {
         }
 
         registration.addEventListener('updatefound', () => {
+
+          if (gdpDisposed) return;
           const newWorker = registration.installing;
           if (!newWorker) return;
 
           newWorker.addEventListener('statechange', () => {
+
+            if (gdpDisposed) return;
             if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
               setWaitingWorker(newWorker);
               checkVersionAndShow(newWorker);
@@ -91,7 +101,17 @@ export default function ServiceWorkerRegister() {
           });
         });
 
-        setInterval(() => registration.update(), 60 * 60 * 1000);
+        gdpUpdateTimer = setInterval(() => {
+
+          if (
+            gdpDisposed ||
+            !navigator.onLine ||
+            document.visibilityState !== 'visible'
+          ) return;
+
+          void registration.update().catch(() => {});
+
+        }, 60 * 60 * 1000);
       } catch (err) {
         console.warn('[SW] Enregistrement échoué:', err);
       }
@@ -99,11 +119,34 @@ export default function ServiceWorkerRegister() {
 
     registerSW();
 
-    navigator.serviceWorker.addEventListener('message', (event) => {
+    const gdpHandleWorkerMessage = (event: MessageEvent) => {
+
+      if (gdpDisposed) return;
+
       if (event.data?.type === 'NEW_VERSION_AVAILABLE') {
         handleNewVersion(event.data.version);
       }
-    });
+    };
+
+    navigator.serviceWorker.addEventListener(
+        'message',
+        gdpHandleWorkerMessage
+    );
+
+    return () => {
+
+      gdpDisposed = true;
+
+      if (gdpUpdateTimer !== undefined) {
+
+        clearInterval(gdpUpdateTimer);
+      }
+
+      navigator.serviceWorker.removeEventListener(
+          'message',
+          gdpHandleWorkerMessage
+      );
+    };
   }, []);
 
   // ====== Détection nouvelle version ======

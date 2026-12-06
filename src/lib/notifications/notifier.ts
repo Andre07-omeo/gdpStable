@@ -67,7 +67,7 @@ export interface NotifyRoleOptions {
 
 export async function createNotification(payload: NotificationPayload): Promise<number> {
   const result = await execute(
-    `INSERT INTO notifications (id_utilisateur, titre, message, type, lien, lue, date_creation)
+    `INSERT INTO notifications (id_utilisateur, titre, message, type, lien, est_lu, cree_le)
      VALUES (?, ?, ?, ?, ?, 0, NOW())`,
     [
       payload.id_utilisateur,
@@ -82,7 +82,7 @@ export async function createNotification(payload: NotificationPayload): Promise<
 
 export async function getActiveUserIds(): Promise<number[]> {
   const users = await query<UserRow[]>(
-    'SELECT id_utilisateur FROM utilisateurs WHERE actif = 1'
+    'SELECT id_user AS id_utilisateur FROM user WHERE actif = 1'
   );
   return users.map((u) => u.id_utilisateur);
 }
@@ -101,7 +101,7 @@ export async function notifyUsers(
   const flatParams = values.flat();
 
   await execute(
-    `INSERT INTO notifications (id_utilisateur, titre, message, type, lien, lue, date_creation)
+    `INSERT INTO notifications (id_utilisateur, titre, message, type, lien, est_lu, cree_le)
      VALUES ${placeholders}`,
     flatParams
   );
@@ -207,9 +207,7 @@ export async function notifyRole(
 
   const placeholders = roles.map(() => '?').join(', ');
   const users = await query<RoleUserRow[]>(
-    `SELECT DISTINCT id_utilisateur
-     FROM utilisateurs
-     WHERE actif = 1 AND role IN (${placeholders})`,
+    `SELECT DISTINCT u.id_user AS id_utilisateur FROM user u JOIN profil p ON p.id_profil = u.id_profil WHERE u.actif = 1 AND p.code IN (${placeholders})`,
     roles
   );
 

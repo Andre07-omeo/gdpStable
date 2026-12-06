@@ -59,7 +59,7 @@ export default function ComptableLayout({
       />
 
       <main className="flex-1 overflow-y-auto">
-        <div className="w-full max-w-[2400px] mx-auto px-3 sm:px-4 lg:px-6 xl:px-8 py-4 sm:py-6">
+        <div className="w-full min-w-0 max-w-[2400px] min-[2560px]:max-w-none mx-auto px-3 sm:px-4 lg:px-6 xl:px-8 py-4 sm:py-6">
           {children}
         </div>
       </main>

@@ -22,7 +22,7 @@ export async function GET(request: NextRequest) {
 
     let decoded: any;
     try {
-      decoded = jwt.verify(token, JWT_SECRET);
+      decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
     } catch {
       return NextResponse.json(
         { error: 'Token invalide ou expiré' },
@@ -30,8 +30,8 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const userId = decoded.id_user ?? decoded.userId ?? decoded.id;
-    if (!userId) {
+    const userId = Number(decoded.id_user ?? decoded.userId ?? decoded.id);
+    if (!Number.isSafeInteger(userId) || userId <= 0) {
       return NextResponse.json(
         { error: 'Token invalide (id manquant)' },
         { status: 401 }
@@ -83,6 +83,21 @@ export async function GET(request: NextRequest) {
     );
 
     const user = (users as any[])[0];
+
+    // GDP_ACTIVE_ACCOUNT_V121
+
+    if (user && Number(user.actif) !== 1) {
+
+        return NextResponse.json(
+            { error: 'Compte desactive' },
+            {
+                status: 403,
+                headers: {
+                    'Cache-Control': 'private, no-store'
+                }
+            }
+        );
+    }
 
     if (!user) {
       return NextResponse.json(

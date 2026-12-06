@@ -1,3 +1,6 @@
+
+import { getGdpSharedPool } from '@/lib/gdpSharedPool';
+import { withGdpAudit } from "@/lib/gdpAudit";
 // src/app/api/superviseurs/panneau-probleme/route.ts
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -5,7 +8,7 @@ import mysql from 'mysql2/promise';
 export const dynamic = 'force-dynamic';
 
 // Configuration MySQL
-const pool = mysql.createPool({
+const pool = getGdpSharedPool({
   host: process.env.MYSQL_HOST || 'localhost',
   user: process.env.MYSQL_USER || 'root',
   password: process.env.MYSQL_PASSWORD || '',
@@ -15,7 +18,7 @@ const pool = mysql.createPool({
   queueLimit: 0
 });
 
-export async function POST(request: NextRequest) {
+ async function gdpAuditInternal_POST(request: NextRequest) {
   let connection;
   try {
     const body = await request.json();
@@ -91,7 +94,7 @@ export async function POST(request: NextRequest) {
   }
 }
 
-export async function DELETE(request: NextRequest) {
+ async function gdpAuditInternal_DELETE(request: NextRequest) {
   let connection;
   try {
     const body = await request.json();
@@ -165,3 +168,6 @@ export async function DELETE(request: NextRequest) {
     if (connection) connection.release();
   }
 }
+
+export const POST = withGdpAudit(gdpAuditInternal_POST);
+export const DELETE = withGdpAudit(gdpAuditInternal_DELETE);

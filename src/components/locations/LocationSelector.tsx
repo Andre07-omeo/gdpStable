@@ -1,4 +1,6 @@
 'use client';
+import { gdpGlobalFetch } from '@/lib/gdpGlobalCache';
+
 
 export const dynamic = 'force-dynamic';
 
@@ -179,7 +181,7 @@ const fetchLocations = async (type: string, parentId?: number): Promise<Location
             ? `/api/locations?type=${type}&parentId=${parentId}`
             : `/api/locations?type=${type}`;
         
-        const response = await fetch(url);
+        const response = await gdpGlobalFetch(url);
         const result = await response.json();
         
         if (result.success) {

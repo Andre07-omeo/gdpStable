@@ -1,15 +1,16 @@
+import { withGdpAudit } from "@/lib/gdpAudit";
 // src/app/api/admin-system/deployments/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { checkAdminAccess } from '@/lib/auth/checkAdminAccess';
+import { checkGdpAdminAccess } from '@/lib/gdpServerSecurity';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
 // ✅ GET : liste des déploiements (ADMIN + SUPER_ADMIN)
-export async function GET(req: NextRequest) {
+ async function gdpAuditInternal_GET(req: NextRequest) {
   try {
-    const auth = checkAdminAccess(req);
+    const auth = await checkGdpAdminAccess(req);
     if (!auth.ok) {
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
@@ -48,9 +49,9 @@ export async function GET(req: NextRequest) {
 }
 
 // ✅ POST : Créer un nouveau déploiement (ADMIN + SUPER_ADMIN)
-export async function POST(req: NextRequest) {
+ async function gdpAuditInternal_POST(req: NextRequest) {
   try {
-    const auth = checkAdminAccess(req);
+    const auth = await checkGdpAdminAccess(req);
     if (!auth.ok) {
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
@@ -94,9 +95,9 @@ export async function POST(req: NextRequest) {
 }
 
 // ✅ PATCH : Approuver / Rejeter / Déployer (ADMIN + SUPER_ADMIN)
-export async function PATCH(req: NextRequest) {
+ async function gdpAuditInternal_PATCH(req: NextRequest) {
   try {
-    const auth = checkAdminAccess(req);
+    const auth = await checkGdpAdminAccess(req);
     if (!auth.ok) {
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
@@ -171,3 +172,7 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: String(error) }, { status: 500 });
   }
 }
+
+export const GET = withGdpAudit(gdpAuditInternal_GET);
+export const POST = withGdpAudit(gdpAuditInternal_POST);
+export const PATCH = withGdpAudit(gdpAuditInternal_PATCH);

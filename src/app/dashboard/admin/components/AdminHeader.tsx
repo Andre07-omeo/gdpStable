@@ -23,6 +23,17 @@ import type { DropdownExtraAction } from './ProfileDropdown';
 export type AdminVariant = 'admin' | 'super-admin';
 
 export interface AdminHeaderProps {
+
+  // GDP_ADMIN_SINGLE_HEADER_V1
+  navigationItems?: {
+    id: string;
+    label: string;
+    icon: any;
+    onClick: () => void;
+  }[];
+
+  activeModule?: string;
+
   user: any;
   variant?: AdminVariant;
   onLogout: () => void;
@@ -115,6 +126,9 @@ function useIsMobile(breakpoint = 1024) {
 // COMPOSANT PRINCIPAL
 // ============================================
 export function AdminHeader({
+  navigationItems = [],
+  activeModule,
+
   user,
   variant = 'admin',
   onLogout,
@@ -207,7 +221,6 @@ export function AdminHeader({
       { id: 'localisation', label: 'Localisation', icon: <MapPin size={16} />, onClick: onLocalisationToggle || (() => {}), hidden: !onLocalisationToggle },
       { id: 'profils', label: 'Profils', icon: <Shield size={16} />, onClick: onProfilsToggle || (() => {}), hidden: !isSuperAdmin || !onProfilsToggle },
       { id: 'admin-system', label: 'Admin Système', icon: <Server size={16} />, onClick: onAdminSystemToggle || (() => {}), hidden: !isAdminSystem && !isSuperAdmin },
-      { id: 'notifications', label: 'Notifications', icon: <Bell size={16} />, onClick: onNotificationsToggle, badge: notificationCount, hidden: !onNotificationsToggle },
       { id: 'refresh', label: 'Actualiser', icon: <RefreshCw size={16} />, onClick: handleRefresh },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -241,7 +254,6 @@ export function AdminHeader({
     if (isSuperAdmin && onProfilsToggle) actions.push({ id: 'profils', label: 'Profils', icon: <Shield size={18} />, onClick: onProfilsToggle, color: 'text-red-400' });
     if (onAdminSystemToggle) actions.push({ id: 'admin-system', label: 'Admin Système', icon: <Server size={18} />, onClick: onAdminSystemToggle, color: 'text-indigo-400' });
     if (onSupportToggle) actions.push({ id: 'support', label: 'Support', icon: <HelpCircle size={18} />, onClick: onSupportToggle, color: 'text-sky-400' });
-    if (onNotificationsToggle) actions.push({ id: 'notifications', label: 'Notifications', icon: <Bell size={18} />, onClick: onNotificationsToggle, badge: notificationCount, color: 'text-yellow-400' });
     actions.push({ id: 'refresh', label: 'Actualiser', icon: <RefreshCw size={18} />, onClick: handleRefresh, color: 'text-white/60' });
 
     return actions;
@@ -307,8 +319,8 @@ export function AdminHeader({
     <>
       {/* ============ HEADER ============ */}
       <header className={`${theme.headerBg} shadow-2xl sticky top-0 z-50 border-b ${theme.border} w-full`}>
-        <div className="w-full px-2 xs:px-3 sm:px-4 md:px-6 lg:px-8 xl:px-10 2xl:px-12 py-2 sm:py-2.5 md:py-3">
-          <div className="flex items-center justify-between gap-1.5 sm:gap-2 md:gap-3">
+        <div className="w-full px-2 sm:px-3 xl:px-4 py-2">
+          <div className="flex items-center justify-between gap-1 sm:gap-2 min-w-0">
 
             {/* LOGO + TITRE */}
             <div className="flex items-center gap-2 md:gap-3 flex-shrink-0 min-w-0">
@@ -337,10 +349,8 @@ export function AdminHeader({
                 <h1 className="text-base md:text-lg lg:text-xl font-bold text-white tracking-tight flex items-center gap-1.5 md:gap-2">
                   <span className={theme.accent}>GDP</span>
                   <span className="text-white/60">|</span>
-                  <span className="text-white truncate">{theme.title}</span>
-                  <span className={`hidden md:inline-block text-[9px] px-1.5 py-0.5 rounded-full font-bold tracking-wider flex-shrink-0 ${theme.roleBadgeColor}`}>
-                    {theme.roleLabel}
-                  </span>
+                  <span className="text-white text-[10px] xl:text-xs font-semibold whitespace-nowrap truncate">{theme.shortTitle}</span>
+                  {/* Badge du role redondant retire */}
                 </h1>
                 <p className={`hidden md:block text-[9px] ${theme.subtitle} uppercase tracking-[0.15em] font-bold truncate`}>
                   {user?.profilLibelle || 'Administration Système'}
@@ -356,11 +366,24 @@ export function AdminHeader({
               </div>
             </div>
 
-            <div className="flex-1 min-w-0" />
+            
+    {navigationItems.length > 0 ? (
+
+        <GdpAdminGroupedNavigation
+        items={navigationItems}
+        activeModule={activeModule}
+    />
+
+    ) : (
+
+        <div className="flex-1 min-w-0" />
+
+    )}
+
 
             {/* PROFIL desktop */}
             {mounted && displayName && (
-              <div className="hidden lg:flex items-center gap-2 flex-shrink-0 mr-1 xl:mr-2">
+              <div className="hidden 2xl:flex items-center gap-2 shrink-0">
                 <div className="text-right max-w-[140px] xl:max-w-[200px]">
                   <p className="text-xs xl:text-sm font-semibold text-white truncate leading-tight">{displayName}</p>
                   <p className={`text-[9px] xl:text-[10px] ${theme.profileEmail} truncate italic leading-tight`}>{displayEmail}</p>
@@ -372,29 +395,15 @@ export function AdminHeader({
 
             {/* ICÔNES DESKTOP */}
             <div className="hidden lg:flex items-center gap-1 xl:gap-1.5 flex-shrink-0">
-              <ActionButton onClick={onDashboardToggle} icon={<BarChart3 className="w-4 h-4 text-white" />} title="Monitoring" colorClass="bg-blue-600 hover:bg-blue-500" glowColor="bg-blue-400" />
-              <ActionButton onClick={onPanneauxToggle} icon={<MapPin className="w-4 h-4 text-white" />} title="Panneaux" colorClass="bg-emerald-600 hover:bg-emerald-500" glowColor="bg-emerald-400" />
-              <ActionButton onClick={onReservationsToggle} icon={<ClipboardCheck className="w-4 h-4 text-white" />} title="Réservations" colorClass="bg-amber-600 hover:bg-amber-500" glowColor="bg-amber-400" />
-              <ActionButton onClick={onUsersToggle} icon={<Users className="w-4 h-4 text-white" />} title="Utilisateurs" colorClass="bg-violet-600 hover:bg-violet-500" glowColor="bg-violet-400" />
-              <ActionButton onClick={onStatsToggle} icon={<TrendingUp className="w-4 h-4 text-white" />} title="Statistiques" colorClass="bg-cyan-600 hover:bg-cyan-500" glowColor="bg-cyan-400" hidden="hidden xl:block" />
+              {navigationItems.length === 0 && (<ActionButton onClick={onDashboardToggle} icon={<BarChart3 className="w-4 h-4 text-white" />} title="Monitoring" colorClass="bg-blue-600 hover:bg-blue-500" glowColor="bg-blue-400" />)}
+              {navigationItems.length === 0 && (<ActionButton onClick={onPanneauxToggle} icon={<MapPin className="w-4 h-4 text-white" />} title="Panneaux" colorClass="bg-emerald-600 hover:bg-emerald-500" glowColor="bg-emerald-400" />)}
+              {navigationItems.length === 0 && (<ActionButton onClick={onReservationsToggle} icon={<ClipboardCheck className="w-4 h-4 text-white" />} title="Réservations" colorClass="bg-amber-600 hover:bg-amber-500" glowColor="bg-amber-400" />)}
+              {navigationItems.length === 0 && (<ActionButton onClick={onUsersToggle} icon={<Users className="w-4 h-4 text-white" />} title="Utilisateurs" colorClass="bg-violet-600 hover:bg-violet-500" glowColor="bg-violet-400" />)}
+              {navigationItems.length === 0 && (<ActionButton onClick={onStatsToggle} icon={<TrendingUp className="w-4 h-4 text-white" />} title="Statistiques" colorClass="bg-cyan-600 hover:bg-cyan-500" glowColor="bg-cyan-400" hidden="hidden xl:block" />)}
               <ActionButton onClick={isSuperAdmin ? onSuperviseursToggle : undefined} icon={<UserCog className="w-4 h-4 text-white" />} title="Superviseurs" colorClass="bg-pink-600 hover:bg-pink-500" glowColor="bg-pink-400" hidden="hidden 2xl:block" />
               <ActionButton onClick={onAdminSystemToggle} icon={<Server className="w-4 h-4 text-white" />} title="Admin Système" colorClass="bg-indigo-600 hover:bg-indigo-500" glowColor="bg-indigo-400" hidden="hidden 2xl:block" />
 
-              {onNotificationsToggle && (
-                <button
-                  onClick={onNotificationsToggle}
-                  className="group relative p-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-white/80 hover:text-white transition-all duration-300 ease-out hover:scale-110 active:scale-95"
-                  title="Notifications"
-                  aria-label="Notifications"
-                >
-                  <Bell className="w-4 h-4 transition-transform duration-300 group-hover:rotate-12" />
-                  {notificationCount > 0 && (
-                    <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 bg-red-500 rounded-full text-[8px] font-bold text-white flex items-center justify-center">
-                      {notificationCount > 99 ? '99+' : notificationCount}
-                    </span>
-                  )}
-                </button>
-              )}
+              
 
               <button
                 onClick={handleRefresh}
@@ -420,7 +429,15 @@ export function AdminHeader({
                   onChangePasswordClick={onChangePasswordClick}
                   onSettingsClick={onSettingsClick}
                   onHelpClick={onHelpClick}
-                  extraActions={extraActions}
+                  extraActions={extraActions.filter(action =>
+        !navigationItems.some(item =>
+            item.id === action.id ||
+            (
+                item.id === 'statistiques' &&
+                action.id === 'stats'
+            )
+        )
+    )}
                 />
               </div>
             )}
@@ -484,7 +501,25 @@ export function AdminHeader({
                 Modules Admin
               </p>
               <div className="space-y-0.5 mb-4">
-                {mobileMenuActions.map((action) => (
+                <GdpAdminGroupedNavigation
+        items={navigationItems}
+        activeModule={activeModule}
+        mobile
+    />
+{[
+        
+
+        ...mobileMenuActions.filter(action =>
+            !navigationItems.some(item =>
+                item.id === action.id ||
+                (
+                    item.id === 'statistiques' &&
+                    action.id === 'stats'
+                )
+            )
+        )
+
+    ].map((action) => (
                   <button
                     key={action.id}
                     onClick={handleMobileAction(action.onClick)}
@@ -539,16 +574,7 @@ export function AdminHeader({
                   </button>
                 )}
 
-                {onNotificationsClick && (
-                  <button
-                    onClick={handleMobileAction(onNotificationsClick)}
-                    className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-white/90 hover:text-white hover:bg-white/5 text-sm font-medium transition-colors duration-150 active:bg-white/10"
-                  >
-                    <Bell size={18} className="flex-shrink-0 text-yellow-400" />
-                    <span className="flex-1 text-left">Notifications</span>
-                    <ChevronRight size={14} className="text-white/30" />
-                  </button>
-                )}
+                
 
                 {onHelpClick && (
                   <button
@@ -610,3 +636,453 @@ export function AdminHeader({
     </>
   );
 }
+
+// GDP_ADMIN_GROUPED_NAVIGATION_V2
+
+type GdpAdminNavItem = {
+    id: string;
+    label: string;
+    icon: any;
+    onClick: () => void;
+};
+
+function gdpAdminNormalize(value: string) {
+
+    return value
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .trim();
+}
+
+
+
+
+
+function gdpAdminGroups(items: GdpAdminNavItem[]) {
+
+    const groups = [
+
+        {
+            id: 'statistics',
+            label: 'Statistiques',
+            children: [] as GdpAdminNavItem[]
+        },
+
+        {
+            id: 'monitoring',
+            label: 'Monitoring',
+            children: [] as GdpAdminNavItem[]
+        },
+
+        {
+            id: 'users',
+            label: 'Utilisateurs',
+            children: [] as GdpAdminNavItem[]
+        },
+
+        {
+            id: 'exploitation',
+            label: 'Exploitation',
+            children: [] as GdpAdminNavItem[]
+        },
+
+        {
+            id: 'notifications',
+            label: 'Notifications',
+            children: [] as GdpAdminNavItem[]
+        },
+
+        {
+            id: 'security',
+            label: 'S\u00e9curit\u00e9',
+            children: [] as GdpAdminNavItem[]
+        }
+    ];
+
+    const seen = new Set<string>();
+
+    for (const item of items) {
+
+        const id = String(item.id);
+
+        if (seen.has(id)) continue;
+
+        seen.add(id);
+
+        const key = gdpAdminNormalize(id);
+
+        const label = gdpAdminNormalize(item.label);
+
+        let destination = '';
+
+        if (
+            /notification/.test(key + ' ' + label)
+        ) {
+
+            destination = 'notifications';
+
+        } else if (
+            /securite|security|audit|journal/.test(
+                key + ' ' + label
+            )
+        ) {
+
+            destination = 'security';
+
+        } else if (
+            /statistique|stats|vue generale/.test(
+                key + ' ' + label
+            )
+        ) {
+
+            destination = 'statistics';
+
+        } else if (
+            /panneau|panel|face|carte|map|cartograph|reservation|affichage/.test(
+                key + ' ' + label
+            )
+        ) {
+
+            destination = 'exploitation';
+
+        } else if (
+            /utilisateur|user|profil|permission/.test(
+                key + ' ' + label
+            )
+        ) {
+
+            destination = 'users';
+
+        } else if (
+            /monitor|system|support|dashboard|connexion/.test(
+                key + ' ' + label
+            )
+        ) {
+
+            destination = 'monitoring';
+        }
+
+        const group = groups.find(
+            group => group.id === destination
+        );
+
+        if (group) {
+
+            group.children.push(item);
+
+        } else {
+
+            groups.push({
+                id: 'other-' + id,
+                label: item.label,
+                children: [item]
+            });
+        }
+    }
+
+    // Ordre stable des sous-onglets.
+
+    function rank(item: GdpAdminNavItem) {
+
+        const name = gdpAdminNormalize(
+            item.label
+        );
+
+        if (/statistique|vue generale/.test(name))
+            return 0;
+
+        if (/monitor/.test(name))
+            return 0;
+
+        if (/panneau/.test(name))
+            return 0;
+
+        if (/face/.test(name))
+            return 1;
+
+        if (/carte|map/.test(name))
+            return 2;
+
+        if (/reservation/.test(name))
+            return 3;
+
+        if (/affichage/.test(name))
+            return 4;
+
+        if (/support/.test(name))
+            return 90;
+
+        return 50;
+    }
+
+    for (const group of groups) {
+
+        group.children.sort(
+            (a,b) => rank(a) - rank(b)
+        );
+    }
+
+    return groups;
+}
+
+
+
+
+
+
+
+// GDP_ADMIN_CONTEXTUAL_NAV_V3
+
+
+
+// GDP_ADMIN_STABLE_NAV_V4
+
+
+
+// GDP_ADMIN_NAV_FINAL_V5
+
+function GdpAdminGroupedNavigation({
+
+    items,
+    activeModule,
+    mobile = false,
+    onNavigate
+
+}: {
+    items: GdpAdminNavItem[];
+    activeModule?: string;
+    mobile?: boolean;
+    onNavigate?: () => void;
+}) {
+
+    const groups = gdpAdminGroups(items);
+
+    const current = String(activeModule ?? '');
+
+    const activeGroup = groups.find(
+        group => group.children.some(
+            item => String(item.id) === current
+        )
+    );
+
+    function navigate(item: GdpAdminNavItem) {
+
+        item.onClick();
+
+        onNavigate?.();
+    }
+
+    function itemLabel(item: GdpAdminNavItem) {
+
+        return gdpAdminNormalize(item.label)
+            === 'statistiques'
+            ? 'Vue g\u00e9n\u00e9rale'
+            : item.label;
+    }
+
+    const icons: Record<string,string> = {
+
+        statistics:
+            'M3 3v18h18M8 15v-4M13 15V7M18 15v-6',
+
+        monitoring:
+            'M2 12h4l3-8 5 16 3-8h5',
+
+        users:
+            'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8',
+
+        exploitation:
+            'm12 2 10 5-10 5L2 7l10-5M2 12l10 5 10-5M2 17l10 5 10-5',
+
+        notifications:
+            'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',
+
+        security:
+            'M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11M9 12l2 2 4-4'
+    };
+
+    function renderIcon(id: string) {
+
+        return (
+
+            <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="shrink-0"
+                aria-hidden="true"
+            >
+
+                <path d={
+                    icons[id] || 'M4 4h16v16H4z'
+                } />
+
+            </svg>
+
+        );
+    }
+
+    return (
+
+        <nav
+            data-gdp-admin-navigation="v5"
+            aria-label="Navigation administrative"
+            className={
+                mobile
+                    ? 'flex flex-col gap-1 w-full min-w-0'
+                    : 'hidden lg:flex flex-1 min-w-0 items-center justify-center gap-0.5 overflow-x-auto scrollbar-hide'
+            }
+        >
+
+            {groups.map(group => {
+
+                const active =
+                    activeGroup?.id === group.id;
+
+                const available =
+                    group.children.length > 0;
+
+                const showChildren =
+                    active &&
+                    group.children.length > 1;
+
+                return (
+
+                    <div
+                        key={group.id}
+                        className={
+                            mobile
+                                ? 'w-full min-w-0'
+                                : 'flex items-center shrink-0 gap-0.5'
+                        }
+                    >
+
+                        <button
+                            type="button"
+                            disabled={!available}
+                            title={group.label}
+                            aria-label={group.label}
+                            aria-pressed={active}
+                            data-active={
+                                active ? 'true' : 'false'
+                            }
+                            onClick={() => {
+
+                                if (!available || active)
+                                    return;
+
+                                navigate(
+                                    group.children[0]
+                                );
+
+                            }}
+                            className={
+                                'relative flex items-center justify-center gap-1 rounded-md transition-colors font-semibold outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ' +
+                                (
+                                    mobile
+                                        ? 'w-full justify-start px-3 py-2.5 text-sm '
+                                        : 'px-1.5 xl:px-2 py-2 text-[10px] xl:text-xs whitespace-nowrap '
+                                ) +
+                                (
+                                    active
+                                        ? 'bg-amber-400 text-blue-950 shadow-sm '
+                                        : 'bg-transparent text-white hover:bg-white/10 '
+                                ) +
+                                (
+                                    !available
+                                        ? 'opacity-40 cursor-not-allowed '
+                                        : ''
+                                )
+                            }
+                        >
+
+                            {renderIcon(group.id)}
+
+                            <span className={
+                                mobile || active
+                                    ? 'inline'
+                                    : 'hidden xl:inline'
+                            }>
+
+                                {group.label}
+
+                            </span>
+
+                        </button>
+
+                        {showChildren && (
+
+                            <div
+                                className={
+                                    mobile
+                                        ? 'flex flex-wrap gap-1 p-2 pl-3'
+                                        : 'flex items-center shrink-0 gap-0.5 rounded-lg bg-black/20 p-0.5'
+                                }
+                            >
+
+                                {group.children.map(item => {
+
+                                    const selected =
+                                        String(item.id) === current;
+
+                                    return (
+
+                                        <button
+                                            key={item.id}
+                                            type="button"
+                                            title={itemLabel(item)}
+                                            aria-current={
+                                                selected
+                                                    ? 'page'
+                                                    : undefined
+                                            }
+                                            data-active={
+                                                selected
+                                                    ? 'true'
+                                                    : 'false'
+                                            }
+                                            onClick={() =>
+                                                navigate(item)
+                                            }
+                                            className={
+                                                'relative shrink-0 px-2 py-1.5 rounded-md whitespace-nowrap text-[11px] font-semibold transition-colors outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ' +
+                                                (
+                                                    selected
+                                                        ? 'bg-white text-blue-950 shadow-sm'
+                                                        : 'bg-transparent text-white hover:bg-white/10'
+                                                )
+                                            }
+                                        >
+
+                                            {itemLabel(item)}
+
+                                        </button>
+
+                                    );
+                                })}
+
+                            </div>
+
+                        )}
+
+                    </div>
+
+                );
+            })}
+
+        </nav>
+    );
+}
+
+
+
+
+
+
+

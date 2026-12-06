@@ -1,10 +1,11 @@
+import { withGdpAudit } from "@/lib/gdpAudit";
 import { NextRequest, NextResponse } from 'next/server';
 import pool from '@/lib/db';
 
 // ✅ Empêche le pré-rendu au build
 export const dynamic = 'force-dynamic';
 
-export async function GET(req: NextRequest) {
+ async function gdpAuditInternal_GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const idPanneau = searchParams.get('id_panneau');
@@ -40,3 +41,5 @@ export async function GET(req: NextRequest) {
     );
   }
 }
+
+export const GET = withGdpAudit(gdpAuditInternal_GET);

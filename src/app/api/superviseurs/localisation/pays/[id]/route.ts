@@ -1,3 +1,6 @@
+
+import { getGdpSharedPool } from '@/lib/gdpSharedPool';
+import { withGdpAudit } from "@/lib/gdpAudit";
 // src/app/api/superviseurs/localisation/pays/[id]/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import mysql from 'mysql2/promise';
@@ -6,7 +9,7 @@ import { canEdit } from '@/lib/permissions';
 
 export const dynamic = 'force-dynamic';
 
-const pool = mysql.createPool({
+const pool = getGdpSharedPool({
   host: process.env.MYSQL_HOST || 'localhost',
   user: process.env.MYSQL_USER || 'root',
   password: process.env.MYSQL_PASSWORD || '',
@@ -25,10 +28,12 @@ function getAuthUser(request: NextRequest) {
   return verifyToken(token);
 }
 
-type Params = { params: { id: string } };
+type Params = { params: Promise<{ id: string }> };
 
 // GET - Détail d'un pays
-export async function GET(request: NextRequest, { params }: Params) {
+ async function gdpAuditInternal_GET(request: NextRequest, { params: routeParamsPromise }: Params) {
+  const params = await routeParamsPromise;
+
   try {
     const user = getAuthUser(request);
     if (!user) return NextResponse.json({ success: false, error: 'Non autorisé' }, { status: 401 });
@@ -44,7 +49,9 @@ export async function GET(request: NextRequest, { params }: Params) {
 }
 
 // PUT - Modifier un pays
-export async function PUT(request: NextRequest, { params }: Params) {
+ async function gdpAuditInternal_PUT(request: NextRequest, { params: routeParamsPromise }: Params) {
+  const params = await routeParamsPromise;
+
   try {
     const user = getAuthUser(request);
     if (!user) return NextResponse.json({ success: false, error: 'Non autorisé' }, { status: 401 });
@@ -76,7 +83,9 @@ export async function PUT(request: NextRequest, { params }: Params) {
 }
 
 // DELETE - Supprimer un pays
-export async function DELETE(request: NextRequest, { params }: Params) {
+ async function gdpAuditInternal_DELETE(request: NextRequest, { params: routeParamsPromise }: Params) {
+  const params = await routeParamsPromise;
+
   try {
     const user = getAuthUser(request);
     if (!user) return NextResponse.json({ success: false, error: 'Non autorisé' }, { status: 401 });
@@ -105,3 +114,7 @@ export async function DELETE(request: NextRequest, { params }: Params) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
 }
+
+export const GET = withGdpAudit(gdpAuditInternal_GET);
+export const PUT = withGdpAudit(gdpAuditInternal_PUT);
+export const DELETE = withGdpAudit(gdpAuditInternal_DELETE);

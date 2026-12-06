@@ -1,10 +1,13 @@
+
+import { getGdpSharedPool } from '@/lib/gdpSharedPool';
+import { withGdpAudit } from "@/lib/gdpAudit";
 // src/app/api/superviseur/reservations/route.ts
 
 import { NextRequest, NextResponse } from 'next/server';
 import mysql from 'mysql2/promise';
 export const dynamic = 'force-dynamic';
 
-const pool = mysql.createPool({
+const pool = getGdpSharedPool({
   host: process.env.MYSQL_HOST || 'localhost',
   user: process.env.MYSQL_USER || 'root',
   password: process.env.MYSQL_PASSWORD || '',
@@ -15,7 +18,7 @@ const pool = mysql.createPool({
 });
 
 // GET - Récupérer les réservations d'un panneau
-export async function GET(request: NextRequest) {
+ async function gdpAuditInternal_GET(request: NextRequest) {
   try {
     const searchParams = request.nextUrl.searchParams;
     const panneauId = searchParams.get('panneauId');
@@ -83,7 +86,7 @@ export async function GET(request: NextRequest) {
 }
 
 // PUT - Mettre à jour le statut d'une réservation
-export async function PUT(request: NextRequest) {
+ async function gdpAuditInternal_PUT(request: NextRequest) {
   try {
     const formData = await request.formData();
     const ligneId = formData.get('ligneId') as string;
@@ -148,3 +151,6 @@ export async function PUT(request: NextRequest) {
     );
   }
 }
+
+export const GET = withGdpAudit(gdpAuditInternal_GET);
+export const PUT = withGdpAudit(gdpAuditInternal_PUT);

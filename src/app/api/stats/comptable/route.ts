@@ -1,3 +1,6 @@
+
+import { getGdpSharedPool } from '@/lib/gdpSharedPool';
+import { withGdpAudit } from "@/lib/gdpAudit";
 ﻿// src/app/api/comptable/stats/route.ts
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -6,7 +9,7 @@ import jwt from 'jsonwebtoken';
 
 export const dynamic = 'force-dynamic';
 
-const pool = mysql.createPool({
+const pool = getGdpSharedPool({
   host: process.env.MYSQL_HOST || 'localhost',
   user: process.env.MYSQL_USER || 'root',
   password: process.env.MYSQL_PASSWORD || '',
@@ -29,7 +32,7 @@ function getUserFromToken(request: NextRequest): {
 
     const decoded = jwt.verify(
       token,
-      process.env.JWT_SECRET || 'votre_secret'
+      process.env.JWT_SECRET!
     ) as any;
 
     return {
@@ -42,7 +45,7 @@ function getUserFromToken(request: NextRequest): {
   }
 }
 
-export async function GET(request: NextRequest) {
+ async function gdpAuditInternal_GET(request: NextRequest) {
   try {
     const currentUser = getUserFromToken(request);
 
@@ -243,3 +246,5 @@ export async function GET(request: NextRequest) {
     );
   }
 }
+
+export const GET = withGdpAudit(gdpAuditInternal_GET);

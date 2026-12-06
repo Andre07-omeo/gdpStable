@@ -1,4 +1,6 @@
 'use client';
+import { gdpFastRead } from '@/lib/gdpFastRead';
+
 
 // src/app/dashboard/admin/page.tsx
 export const dynamic = 'force-dynamic';
@@ -13,6 +15,7 @@ import {
 } from 'lucide-react';
 import LayoutWrapper from '@/components/layout/LayoutWrapper';
 import { AdminHeader } from './components/AdminHeader';
+import GdpSecurityCenter from './components/GdpSecurityCenter';
 import { AdminDashboardStats } from './components/AdminDashboardStats';
 import { AdminPanneauxList } from './components/AdminPanneauxList';
 import { AdminReservationsList } from './components/AdminReservationsList';
@@ -38,14 +41,13 @@ import type { DashboardStats, Panneau, Reservation } from './types';
 // ============================================
 // Doit correspondre à la hauteur réelle du <AdminHeader />
 // Header : py-2 (mobile) / py-2.5 (sm) / py-3 (md) + contenu h-8/9/10
-const HEADER_HEIGHT_MOBILE = 56;   // px — mobile (< sm)
-const HEADER_HEIGHT_SM = 64;       // px — sm et +
-const TABS_HEIGHT = 52;            // px — hauteur de la barre d'onglets
 
 // ============================================
 // ✅ TABS VALIDES
 // ============================================
 const VALID_TABS = [
+  'notifications',
+  'security',
   'dashboard',
   'statistiques',
   'panneaux',
@@ -106,6 +108,14 @@ function ModulePlaceholder({
 // ============================================
 function AdminDashboardContent() {
   const { user, logout } = useAuth();
+
+  // GDP_ADMIN_HEARTBEAT_V91
+
+  
+
+  // GDP V12.3 : presence assuree par GdpActivityTracker.
+
+
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -134,7 +144,34 @@ function AdminDashboardContent() {
   const [reservations, setReservations] = useState<Reservation[]>([]);
 
   // ✅ State pour piloter le formulaire de modification panneau
-  const [editingPanneau, setEditingPanneau] = useState<Panneau | null>(null);
+  // GDP_SHARED_PANNEAU_FORM_V2
+
+  const [editingPanneau, setEditingPanneau] =
+      useState<any>(null);
+
+  // GDP_SHARED_CREATE_PANEL_V1
+
+  const [gdpCreateOpen, setGdpCreateOpen] =
+      useState(false);
+
+  const handleCreatePanneau = () => {
+
+      if (gdpEditLoading) return;
+
+      setEditingPanneau(null);
+
+      setGdpCreateOpen(true);
+  };
+
+  const handleCloseSharedPanneau = () => {
+
+      setGdpCreateOpen(false);
+
+      setEditingPanneau(null);
+  };
+
+  const [gdpEditLoading, setGdpEditLoading] =
+      useState(false);
 
   // ✅ Modales profil / settings
   const [isProfileOpen, setIsProfileOpen] = useState(false);
@@ -157,8 +194,8 @@ function AdminDashboardContent() {
       setStatsLoading(true);
       try {
         const [statsRes, panneauxRes, reservationsRes] = await Promise.all([
-          fetch('/api/admin/stats'),
-          fetch('/api/panneaux'),
+          gdpFastRead('/api/admin/stats'),
+          gdpFastRead('/api/panneaux'),
           fetch('/api/admin/reservations'),
         ]);
         if (statsRes.ok) setStats(await statsRes.json());
@@ -176,8 +213,8 @@ function AdminDashboardContent() {
   const handleRefresh = async () => {
     try {
       const [statsRes, panneauxRes, reservationsRes] = await Promise.all([
-        fetch('/api/admin/stats'),
-        fetch('/api/panneaux'),
+        gdpFastRead('/api/admin/stats'),
+        gdpFastRead('/api/panneaux'),
         fetch('/api/admin/reservations'),
       ]);
       if (statsRes.ok) setStats(await statsRes.json());
@@ -188,8 +225,99 @@ function AdminDashboardContent() {
     }
   };
 
+  const handleSharedPanneauEdit = async (
+      panneau: { id_panneau: number }
+  ) => {
+
+      if (gdpEditLoading) return;
+
+      const id = Number(panneau.id_panneau);
+
+      if (!Number.isSafeInteger(id) || id <= 0) {
+
+          alert('Identifiant du panneau invalide.');
+
+          return;
+      }
+
+      setGdpEditLoading(true);
+
+      try {
+
+          const response = await fetch(
+              '/api/panneaux/' + id,
+              {
+                  credentials: 'include',
+                  cache: 'no-store'
+              }
+          );
+
+          const json = await response.json();
+
+          if (!response.ok || !json.success) {
+
+              throw new Error(
+                  json.error ||
+                  'Impossible de charger le panneau.'
+              );
+          }
+
+          const data = json.data || json;
+
+          const returnedId = Number(
+              data.id_panneau ?? json.id_panneau
+          );
+
+          if (returnedId !== id) {
+
+              throw new Error(
+                  'Identifiant du panneau incoherent.'
+              );
+          }
+
+          if (!Array.isArray(data.faces)) {
+
+              throw new Error(
+                  'Informations des faces indisponibles.'
+              );
+          }
+
+          // Conserver le contrat du formulaire superviseur.
+          // Le formulaire lit .data pour les champs,
+          // et id_panneau a la racine pour la mise a jour.
+
+          setEditingPanneau({
+
+              ...json,
+
+              id_panneau: id,
+
+              data: data
+
+          });
+
+      } catch (error) {
+
+          console.error(
+              'Erreur chargement panneau :',
+              error
+          );
+
+          alert(
+              error instanceof Error
+                  ? error.message
+                  : 'Erreur de chargement.'
+          );
+
+      } finally {
+
+          setGdpEditLoading(false);
+      }
+  };
+
   const handlePanneauSaved = async () => {
-    setEditingPanneau(null);
+
+    handleCloseSharedPanneau();
     await handleRefresh();
   };
 
@@ -216,10 +344,14 @@ function AdminDashboardContent() {
     { id: 'reservations', label: 'Réservations', icon: Calendar },
     { id: 'users', label: 'Utilisateurs', icon: Users },
     { id: 'support', label: 'Support', icon: HelpCircle },
+    { id: 'notifications', label: 'Notifications', icon: Activity },
+    { id: 'security', label: 'Securite', icon: Shield },
   ];
 
   const renderContent = () => {
     switch (activeModule) {
+      case 'notifications': return <GdpSecurityCenter key='notifications' notifications />;
+      case 'security': return <GdpSecurityCenter key='security' />;
       case 'dashboard':
         return <AdminSystemPage />;
       case 'statistiques':
@@ -231,7 +363,8 @@ function AdminDashboardContent() {
           <AdminPanneauxList
             panneaux={panneaux}
             onRefresh={handleRefresh}
-            onEdit={(p) => setEditingPanneau(p as unknown as Panneau)}
+            onEdit={handleSharedPanneauEdit}
+            onCreate={handleCreatePanneau}
           />
         );
       case 'carte': // ✅ AJOUT
@@ -264,18 +397,74 @@ function AdminDashboardContent() {
 
   return (
     <LayoutWrapper>
-      <div className="min-h-screen flex flex-col bg-gray-50 w-full">
+      <div data-gdp-admin-viewport="true"
+        className="flex flex-col bg-gray-50 w-full min-w-0 min-h-0 overflow-hidden"
+        style={{ height: '100dvh', maxHeight: '100dvh' }}>
 
         {/* ============================================ */}
         {/* ✅ HEADER FIXE */}
         {/* ============================================ */}
-        <div className="fixed top-0 left-0 right-0 z-50">
+                {/* GDP_ADMIN_SCROLL_V5 */}
+        <style>{`
+          html:has([data-gdp-admin-viewport="true"]),
+          body:has([data-gdp-admin-viewport="true"]) {
+            overflow: hidden !important;
+            overscroll-behavior: none;
+          }
+
+          [data-gdp-admin-viewport="true"] {
+            height: 100dvh !important;
+            max-height: 100dvh !important;
+            min-height: 0 !important;
+            overflow: hidden !important;
+          }
+
+          [data-gdp-admin-viewport="true"] > main:has(
+            [data-gdp-reservations-root="true"]
+          ) {
+            flex: 1 1 0% !important;
+            min-height: 0 !important;
+            overflow: hidden !important;
+            display: flex !important;
+            flex-direction: column !important;
+          }
+
+          [data-gdp-reservations-root="true"] {
+            flex: 1 1 0% !important;
+            height: 0 !important;
+            min-height: 0 !important;
+            min-width: 0 !important;
+            overflow: hidden !important;
+            display: flex !important;
+            flex-direction: column !important;
+          }
+
+          [data-gdp-reservations-scroll="true"] {
+            flex: 1 1 0% !important;
+            min-height: 0 !important;
+            min-width: 0 !important;
+            overflow-y: auto !important;
+            overflow-x: hidden !important;
+            overscroll-behavior: contain;
+            scrollbar-width: thin;
+            scrollbar-gutter: stable;
+            -webkit-overflow-scrolling: touch;
+          }
+        `}</style>
+
+<div className="relative shrink-0 z-50 w-full">
           <AdminHeader
+             activeModule={activeModule}
+             navigationItems={menuItems.map(item => ({
+                 ...item,
+                 onClick: () => setActiveModule(item.id)
+             }))}
+    
             user={user}
             variant={isSuperAdmin ? 'super-admin' : 'admin'}
             onLogout={logout}
             onRefresh={handleRefresh}
-            onNotificationsToggle={() => setIsNotificationsOpen((v) => !v)}
+            onNotificationsToggle={() => setActiveModule('notifications')}
             notificationCount={notificationCount}
             onDashboardToggle={() => setActiveModule('dashboard')}
             onPanneauxToggle={() => setActiveModule('panneaux')}
@@ -291,7 +480,7 @@ function AdminDashboardContent() {
             onProfileClick={() => setIsProfileOpen(true)}
             onChangePasswordClick={() => setIsChangePasswordOpen(true)}
             onSettingsClick={() => setIsSettingsOpen(true)}
-            onNotificationsClick={() => setIsNotificationsOpen(true)}
+            onNotificationsClick={() => setActiveModule('notifications')}
             onHelpClick={() => setIsHelpOpen(true)}
           />
         </div>
@@ -299,60 +488,19 @@ function AdminDashboardContent() {
         {/* ============================================ */}
         {/* ✅ SPACER : compense la hauteur du header fixe */}
         {/* ============================================ */}
-        <div
-          className="w-full flex-shrink-0"
-          style={{ height: `${HEADER_HEIGHT_MOBILE}px` }}
-          aria-hidden="true"
-        />
-
-        {/* ============================================ */}
-        {/* ✅ BARRE D'ONGLETS STICKY (sous le header fixe) */}
-        {/* ============================================ */}
-        <div
-          className="fixed left-0 right-0 z-40 bg-white border-b border-gray-200 shadow-sm w-full"
-          style={{ top: `${HEADER_HEIGHT_MOBILE}px` }}
-        >
-          <div className="w-full px-3 sm:px-4 md:px-6 lg:px-8 xl:px-10 2xl:px-12">
-            <div
-              className="flex gap-1 sm:gap-2 overflow-x-auto py-2 -mx-3 sm:mx-0 px-3 sm:px-0 scrollbar-hide"
-              role="tablist"
-            >
-              {menuItems.map((item) => {
-                const Icon = item.icon;
-                const isActive = activeModule === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    role="tab"
-                    aria-selected={isActive}
-                    onClick={() => setActiveModule(item.id)}
-                    className={`flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition whitespace-nowrap flex-shrink-0 ${isActive
-                      ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/30'
-                      : 'text-gray-600 hover:text-blue-600 hover:bg-blue-50'
-                      }`}
-                  >
-                    <Icon size={16} className="flex-shrink-0" />
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-
-        {/* ============================================ */}
-        {/* ✅ SPACER : compense la hauteur des onglets */}
-        {/* ============================================ */}
-        <div
-          className="w-full flex-shrink-0"
-          style={{ height: `${TABS_HEIGHT}px` }}
-          aria-hidden="true"
-        />
+        
 
         {/* ============================================ */}
         {/* CONTENU PRINCIPAL */}
         {/* ============================================ */}
-        <main className="flex-1 w-full px-3 sm:px-4 md:px-6 lg:px-8 xl:px-10 2xl:px-12 py-3 sm:py-4 md:py-6 pb-20 sm:pb-6">
+        <main className={
+        'flex-1 min-h-0 min-w-0 w-full overflow-x-hidden overscroll-contain px-2 sm:px-3 lg:px-4 py-2 ' +
+        (
+            (['panneaux','reservations','notifications','security'].includes(activeModule))
+                ? 'flex flex-col overflow-hidden'
+                : 'overflow-y-auto'
+        )
+    }>
           {renderContent()}
         </main>
 
@@ -386,13 +534,59 @@ function AdminDashboardContent() {
         />
 
         {/* ✅ FORMULAIRE DE MODIFICATION PANNEAU */}
-        <PanneauForm
-          isOpen={!!editingPanneau}
-          onClose={() => setEditingPanneau(null)}
-          onSave={handlePanneauSaved}
-          user={user}
-          panneauToEdit={editingPanneau as any}
-        />
+        {(gdpCreateOpen || editingPanneau) && (
+
+          <PanneauForm
+
+            key={
+                gdpCreateOpen
+                    ? 'nouveau-panneau'
+                    : 'modifier-' + editingPanneau.id_panneau
+            }
+
+            isOpen={true}
+
+            onClose={handleCloseSharedPanneau}
+
+            onSave={handlePanneauSaved}
+
+            user={user}
+
+            panneauToEdit={
+                gdpCreateOpen
+                    ? null
+                    : editingPanneau
+            }
+
+          />
+
+        )}
+
+        {gdpEditLoading && (
+
+          <div
+            role="status"
+            className="fixed inset-0 z-[9999] bg-black/40 backdrop-blur-sm flex items-center justify-center p-4"
+          >
+
+            <div className="bg-white rounded-xl shadow-xl p-5 flex items-center gap-3">
+
+              <Loader2
+                size={24}
+                className="animate-spin text-blue-600"
+              />
+
+              <span className="text-sm font-semibold text-gray-700">
+
+                Chargement du panneau...
+
+              </span>
+
+            </div>
+
+          </div>
+
+        )}
 
       </div>
 

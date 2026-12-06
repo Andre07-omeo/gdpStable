@@ -93,7 +93,8 @@ export function useNotifications(userId?: string | number) {
     setUnreadCount((c) => Math.max(0, c - 1));
 
     try {
-      await fetch(`/api/notifications/${id}`, { method: 'PATCH' });
+      const response = await fetch(`/api/notifications/${id}`, { method: 'PATCH' });
+      if (!response.ok) throw new Error('Operation refusee');
     } catch (err) {
       console.error('❌ markAsRead:', err);
       setNotifications((prev) =>
@@ -110,7 +111,8 @@ export function useNotifications(userId?: string | number) {
     setUnreadCount(0);
 
     try {
-      await fetch(`/api/notifications/read-all?userId=${userId}`, { method: 'PATCH' });
+      const response = await fetch(`/api/notifications/read-all?userId=${userId}`, { method: 'PATCH' });
+      if (!response.ok) throw new Error('Operation refusee');
     } catch (err) {
       console.error('❌ markAllAsRead:', err);
       setNotifications(previous);
@@ -126,7 +128,8 @@ export function useNotifications(userId?: string | number) {
     if (wasUnread) setUnreadCount((c) => Math.max(0, c - 1));
 
     try {
-      await fetch(`/api/notifications/${id}`, { method: 'DELETE' });
+      const response = await fetch(`/api/notifications/${id}`, { method: 'DELETE' });
+      if (!response.ok) throw new Error('Operation refusee');
     } catch (err) {
       console.error('❌ deleteNotification:', err);
       setNotifications(previous);

@@ -1,3 +1,6 @@
+
+import { getGdpSharedPool } from '@/lib/gdpSharedPool';
+import { withGdpAudit } from "@/lib/gdpAudit";
 // src/app/api/superviseurs/affichages/route.ts
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -6,7 +9,7 @@ import jwt from 'jsonwebtoken';
 
 export const dynamic = 'force-dynamic';
 
-const pool = mysql.createPool({
+const pool = getGdpSharedPool({
   host: process.env.MYSQL_HOST || 'localhost',
   user: process.env.MYSQL_USER || 'root',
   password: process.env.MYSQL_PASSWORD || '',
@@ -16,7 +19,7 @@ const pool = mysql.createPool({
   queueLimit: 0,
 });
 
-const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key';
+const JWT_SECRET = process.env.JWT_SECRET!;
 
 // ─────────────────────────────────────────────
 // Helper : extraire l'utilisateur depuis le token
@@ -49,7 +52,7 @@ function getUserIdFromRequest(request: NextRequest): number | null {
 // ─────────────────────────────────────────────
 // GET
 // ─────────────────────────────────────────────
-export async function GET(request: NextRequest) {
+ async function gdpAuditInternal_GET(request: NextRequest) {
   try {
     const userId = getUserIdFromRequest(request);
     if (!userId) {
@@ -137,7 +140,7 @@ export async function GET(request: NextRequest) {
 // ─────────────────────────────────────────────
 // POST
 // ─────────────────────────────────────────────
-export async function POST(request: NextRequest) {
+ async function gdpAuditInternal_POST(request: NextRequest) {
   const connection = await pool.getConnection();
   try {
     const userId = getUserIdFromRequest(request);
@@ -227,3 +230,6 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const GET = withGdpAudit(gdpAuditInternal_GET);
+export const POST = withGdpAudit(gdpAuditInternal_POST);

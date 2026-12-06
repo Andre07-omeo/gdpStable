@@ -1,3 +1,4 @@
+import { withGdpAudit } from "@/lib/gdpAudit";
 // src/app/api/user/me/route.ts
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
@@ -6,7 +7,7 @@ import db from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+ async function gdpAuditInternal_GET() {
   try {
     const token = (await cookies()).get('auth_token')?.value;
     if (!token) {
@@ -38,3 +39,5 @@ export async function GET() {
     return NextResponse.json({ error: 'Erreur serveur' }, { status: 500 });
   }
 }
+
+export const GET = withGdpAudit(gdpAuditInternal_GET);

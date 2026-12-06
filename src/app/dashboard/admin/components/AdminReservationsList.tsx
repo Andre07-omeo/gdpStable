@@ -16,12 +16,18 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
+import { createPortal } from 'react-dom';
+import { ModificationModal } from '../../commercial/components/ModificationModal';
+import { ProlongationModal } from '../../commercial/components/ProlongationModal';
+import { AdminCreateReservation } from './AdminCreateReservation';
 
 /* ------------------------------------------------------------------ */
 /*  Types                                                             */
 /* ------------------------------------------------------------------ */
 interface Reservation {
   id: string;
+  clientId?: number; commercialId?: number;
+  photoCampagneUrl?: string | null; videoCampagneUrl?: string | null;
   idLigne: string | null;
   numeroCommande?: string;
   societeLocatrice: string;
@@ -139,9 +145,17 @@ export function AdminReservationsList(_props: AdminReservationsListProps) {
   const [loading, setLoading] = useState(true);
   const [cleaning, setCleaning] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'enCours' | 'futures' | 'passees'>('enCours');
+  const [activeTab, setActiveTab] = useState<'toutes' | 'enCours' | 'futures' | 'passees'>('toutes');
   const [view, setView] = useState<'reservations' | 'factures'>('reservations');
 
+  const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<Reservation | null>(null);
+  const [extending, setExtending] = useState<Reservation | null>(null);
+  // GDP_MEDIA_FLUID_V85
+  const [mediaBusy, setMediaBusy] = useState<string | null>(null);
+  const [mediaDialog, setMediaDialog] = useState<{r: Reservation; file: File; type: 'photo' | 'video'; date: string} | null>(null);
+  const [mediaError, setMediaError] = useState('');
+  const modalData = (r: Reservation) => ({ id_reservation: Number(r.id), numero_commande: r.numeroCommande || '', id_face: Number(r.faceId), panneau_nom: r.panneau, face_orientation: r.faceOrientation || '', date_debut_campagne: r.dateDebut, date_fin_campagne: r.dateFin, client_nom: r.societeLocatrice, prix_vente_net: r.prix, id_client: r.clientId, commercial_id: r.commercialId });
   /* ---------------- Chargement ---------------- */
   const loadAll = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -221,6 +235,59 @@ export function AdminReservationsList(_props: AdminReservationsListProps) {
     [loadAll]
   );
 
+  const uploadMedia = (r: Reservation, file: File, type: 'photo' | 'video') => {
+    if (mediaBusy !== null) return;
+    setMediaError('');
+    setMediaDialog({r, file, type, date: r.dateDebut});
+  };
+
+  const sendMedia = async () => {
+    if (!mediaDialog || mediaBusy !== null) return;
+    const {r, file, type, date} = mediaDialog;
+    const today = new Intl.DateTimeFormat('sv-SE', {timeZone: 'Africa/Kinshasa', year: 'numeric', month: '2-digit', day: '2-digit'}).format(new Date());
+    if (type === 'photo' && (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < r.dateDebut || date > today)) {
+      setMediaError('Choisissez une date comprise entre le debut de campagne et aujourd’hui.');
+      return;
+    }
+    setMediaBusy(String(r.id));
+    setMediaDialog(null);
+    setError(null);
+    const feedback = (title: string, message: string, kind: string) => {
+      window.dispatchEvent(new CustomEvent('gdp:visual-notification', {detail: {id: 'media-local-' + Date.now(), title, message, type: kind, lien: null}}));
+    };
+    try {
+      const form = new FormData();
+      form.append('file', file); form.append('type', type);
+      form.append('reservationId', String(r.id));
+      if (type === 'photo') form.append('date_affichage', date);
+      console.info('[GDP MEDIA V85] POST', r.id, type);
+      const response = await fetch('/api/superviseurs/reservations/' + encodeURIComponent(r.id) + '/upload', {method: 'POST', body: form, credentials: 'same-origin', signal: AbortSignal.timeout(120000)});
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.error || 'Envoi impossible');
+      const updated = result.data || {};
+      const url = type === 'photo' ? updated.photoCampagneUrl : updated.videoCampagneUrl;
+      if (typeof url !== 'string' || !url) throw new Error('Reponse sans URL du media. Verifiez la reservation avant de renvoyer.');
+      const delay = result.datesModifiees ? Number(result.retardJours || 0) : 0;
+      const shift = (value: string) => {
+        if (!delay || !Number.isFinite(delay)) return value;
+        const d = new Date(value.slice(0,10) + 'T12:00:00Z');
+        if (Number.isNaN(d.getTime())) return value;
+        d.setUTCDate(d.getUTCDate() + delay);
+        return d.toISOString().slice(0,10);
+      };
+      setReservations(previous => previous.map(row => String(row.id) !== String(r.id) ? row : ({...row,
+        ...(type === 'photo' ? {photoCampagneUrl: url} : {videoCampagneUrl: url}),
+        dateDebut: shift(row.dateDebut), dateFin: shift(row.dateFin), statut: updated.statut || row.statut
+      })));
+      feedback('Media enregistre', (r.numeroCommande || '') + ' - ' + r.societeLocatrice, 'success_media');
+      console.info('[GDP MEDIA V85] OK', r.id);
+    } catch (e) {
+      const message = e instanceof Error && e.name === 'TimeoutError' ? 'Delai depasse. Verifiez si le media a ete enregistre avant de renvoyer.' : e instanceof Error ? e.message : 'Erreur media';
+      setError(message);
+      feedback('Envoi non confirme', message, 'error_media');
+      console.error('[GDP MEDIA V85]', e);
+    } finally { setMediaBusy(null); }
+  };
   /* ---------------- Filtrage (avec dates sûres) ---------------- */
   const { enCours, futures, passees } = useMemo(() => {
     const today = new Date();
@@ -261,13 +328,112 @@ export function AdminReservationsList(_props: AdminReservationsListProps) {
   }, [reservations]);
 
   const tabs = [
+    { id: 'toutes' as const, label: 'Toutes', count: reservations.length, icon: FileText },
     { id: 'enCours' as const, label: 'En cours', count: enCours.length, icon: Clock },
     { id: 'futures' as const, label: 'Futures', count: futures.length, icon: Calendar },
     { id: 'passees' as const, label: 'Passées', count: passees.length, icon: CheckCircle2 },
   ];
 
+  // GDP_ADMIN_RESERVATIONS_V2
+
   const data =
-    activeTab === 'enCours' ? enCours : activeTab === 'futures' ? futures : passees;
+    activeTab === 'toutes'
+      ? reservations
+      : activeTab === 'enCours'
+        ? enCours
+        : activeTab === 'futures'
+          ? futures
+          : passees;
+
+  // GDP_GROUP_CLIENTS_RECENT_V4
+
+  const groupedClients = useMemo(() => {
+
+    const groups = new Map<string, {
+      key: string;
+      name: string;
+      latest: number;
+      latestId: number;
+      reservations: Reservation[];
+    }>();
+
+    const clientKey = (r: Reservation) => {
+      const id = Number(r.clientId);
+
+      return Number.isSafeInteger(id) && id > 0
+        ? 'client-' + id
+        : 'reservation-' + r.id;
+    };
+
+    const createdTime = (r: Reservation) => {
+      const value = Date.parse(r.createdAt || '');
+      return Number.isFinite(value) ? value : 0;
+    };
+
+    const sortReservations = (
+      a: Reservation,
+      b: Reservation
+    ) =>
+      createdTime(b) - createdTime(a) ||
+      Number(b.id) - Number(a.id) ||
+      Number(b.idLigne || 0) - Number(a.idLigne || 0);
+
+    // Classement calcule sur toutes les reservations.
+
+    const latestByClient = new Map<string, Reservation>();
+
+    for (const r of reservations) {
+      const key = clientKey(r);
+      const previous = latestByClient.get(key);
+
+      if (!previous || sortReservations(r, previous) < 0) {
+        latestByClient.set(key, r);
+      }
+    }
+
+    // Respecter le filtre actif.
+
+    for (const r of data) {
+
+      const key = clientKey(r);
+      const latest = latestByClient.get(key) || r;
+
+      if (!groups.has(key)) {
+        groups.set(key, {
+          key,
+          name: r.societeLocatrice || 'Client inconnu',
+          latest: createdTime(latest),
+          latestId: Number(latest.id),
+          reservations: []
+        });
+      }
+
+      groups.get(key)!.reservations.push(r);
+    }
+
+    return Array.from(groups.values())
+      .map(group => ({
+        ...group,
+        reservations: [...group.reservations]
+          .sort(sortReservations)
+      }))
+      .sort((a, b) =>
+        b.latest - a.latest ||
+        b.latestId - a.latestId ||
+        a.name.localeCompare(b.name, 'fr')
+      );
+
+  }, [data, reservations]);
+
+  const currentRows = useMemo(
+    () => new Set(enCours),
+    [enCours]
+  );
+
+  const futureRows = useMemo(
+    () => new Set(futures),
+    [futures]
+  );
 
   /* ---------------- Loading ---------------- */
   if (loading) {
@@ -281,166 +447,277 @@ export function AdminReservationsList(_props: AdminReservationsListProps) {
 
   /* ---------------- Rendu ---------------- */
   return (
-    <div>
-      {/* Header */}
-      <div className="flex flex-wrap justify-between items-center gap-4 mb-6">
-        <div>
-          <h2 className="text-xl font-bold text-gray-800">
+    <div
+      data-gdp-reservations-root="true"
+      className="flex flex-col flex-1 h-full min-h-0 min-w-0 w-full overflow-hidden"
+    >
+            {/* Header */}
+      {/* GDP_ADMIN_RESERVATIONS_COMPACT_V3 */}
+
+      <div className="shrink-0 flex flex-nowrap items-center justify-between gap-1 mb-1.5 min-w-0">
+
+        <div className="flex-1 min-w-0">
+
+          <h2 className="text-xs sm:text-base lg:text-lg font-bold text-gray-800 truncate">
             {view === 'reservations' ? 'Réservations' : 'Factures'}
           </h2>
-          <p className="text-sm text-gray-500">
-            {view === 'reservations'
-              ? 'Suivi des locations'
-              : 'Suivi des factures et de leur statut'}
-          </p>
+
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="shrink-0 flex flex-nowrap items-center gap-1">
+
           <button
+            type="button"
             onClick={() => loadAll()}
-            className="flex items-center gap-2 px-3 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 transition"
+            title="Rafraîchir"
+            aria-label="Rafraîchir"
+            className="h-8 sm:h-9 px-2 sm:px-3 flex items-center justify-center gap-1.5 text-gray-700 bg-white border border-gray-200 rounded-md hover:bg-gray-100 transition"
           >
-            <RefreshCw size={16} />
-            Rafraîchir
+            <RefreshCw size={14} />
+            <span className="hidden lg:inline text-xs font-semibold">
+              Rafraîchir
+            </span>
           </button>
 
           {view === 'reservations' && (
             <>
+              <button type="button" onClick={() => setCreating(true)} className="bg-blue-600 text-white rounded-md px-2 h-8 text-xs">+ Réservation</button>
               <button
+                type="button"
                 onClick={() => handleClean('expirees')}
                 disabled={cleaning}
-                className="flex items-center gap-2 px-3 py-2 text-sm font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded-lg hover:bg-amber-100 transition disabled:opacity-50"
+                title="Nettoyer les réservations expirées"
+                aria-label="Nettoyer les réservations expirées"
+                className="h-8 sm:h-9 px-2 sm:px-3 flex items-center justify-center gap-1.5 rounded-md border border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100 disabled:opacity-50"
               >
-                <Trash2 size={16} />
-                {cleaning ? 'Nettoyage...' : 'Nettoyer expirées'}
+                <Trash2 size={14} />
+                <span className="hidden lg:inline text-xs font-semibold">
+                  {cleaning ? 'Nettoyage...' : 'Nettoyer expirées'}
+                </span>
               </button>
+
               <button
+                type="button"
                 onClick={() => handleClean('tout')}
                 disabled={cleaning}
-                className="flex items-center gap-2 px-3 py-2 text-sm font-medium text-red-700 bg-red-50 border border-red-200 rounded-lg hover:bg-red-100 transition disabled:opacity-50"
+                title="Tout nettoyer"
+                aria-label="Tout nettoyer"
+                className="h-8 sm:h-9 px-2 sm:px-3 flex items-center justify-center gap-1.5 rounded-md border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 disabled:opacity-50"
               >
-                <Trash2 size={16} />
-                Tout nettoyer
+                <Trash2 size={14} />
+                <span className="hidden lg:inline text-xs font-semibold">
+                  Tout nettoyer
+                </span>
               </button>
             </>
           )}
+
         </div>
       </div>
+      {/* Navigation compacte unique */}
 
-      {/* Switch vues */}
-      <div className="flex gap-2 mb-6 p-1 bg-gray-100 rounded-lg w-fit">
+      <div
+        role="group"
+        aria-label="Filtres des réservations"
+        className="shrink-0 grid grid-cols-5 gap-0.5 sm:gap-1 w-full min-w-0 bg-gray-100 rounded-lg p-0.5 sm:p-1 mb-1.5"
+      >
+
+        {tabs.map((tab) => {
+
+          const selected =
+            view === 'reservations' && activeTab === tab.id;
+
+          return (
+            <button
+              type="button"
+              key={tab.id}
+              aria-pressed={selected}
+              title={`${tab.label} : ${tab.count}`}
+              onClick={() => {
+                setView('reservations');
+                setActiveTab(tab.id);
+              }}
+              className={
+                'min-w-0 h-9 sm:h-10 flex flex-nowrap items-center justify-center gap-0.5 sm:gap-2 px-0.5 sm:px-2 rounded-md whitespace-nowrap transition ' +
+                (selected
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'bg-white text-gray-600 hover:bg-blue-50')
+              }
+            >
+
+              <span className="hidden xl:inline shrink-0">
+                <tab.icon size={14} />
+              </span>
+
+              <span className="truncate text-[9px] min-[400px]:text-[10px] sm:text-xs lg:text-sm font-semibold">
+                {tab.label}
+              </span>
+
+              <span className={
+                'shrink-0 text-[9px] sm:text-xs font-bold tabular-nums rounded px-0.5 sm:px-1.5 py-0.5 ' +
+                (selected
+                  ? 'bg-white/20 text-white'
+                  : 'bg-gray-100 text-gray-700')
+              }>
+                {tab.count}
+              </span>
+
+            </button>
+          );
+        })}
+
         <button
-          onClick={() => setView('reservations')}
-          className={
-            'flex items-center gap-2 px-4 py-2 rounded-md text-sm font-semibold transition ' +
-            (view === 'reservations' ? 'bg-white text-blue-600 shadow' : 'text-gray-600 hover:text-gray-800')
-          }
-        >
-          <Calendar size={16} />
-          Réservations
-          <span className="px-2 py-0.5 rounded-full text-xs bg-blue-100 text-blue-700">
-            {reservations.length}
-          </span>
-        </button>
-        <button
+          type="button"
+          aria-pressed={view === 'factures'}
           onClick={() => setView('factures')}
+          title={`Factures : ${factures.length}`}
           className={
-            'flex items-center gap-2 px-4 py-2 rounded-md text-sm font-semibold transition ' +
-            (view === 'factures' ? 'bg-white text-emerald-600 shadow' : 'text-gray-600 hover:text-gray-800')
+            'min-w-0 h-9 sm:h-10 flex flex-nowrap items-center justify-center gap-0.5 sm:gap-2 px-0.5 sm:px-2 rounded-md whitespace-nowrap transition ' +
+            (view === 'factures'
+              ? 'bg-emerald-600 text-white shadow-sm'
+              : 'bg-white text-gray-600 hover:bg-emerald-50')
           }
         >
-          <FileText size={16} />
-          Factures
-          <span className="px-2 py-0.5 rounded-full text-xs bg-emerald-100 text-emerald-700">
+
+          <FileText size={14} className="hidden xl:block shrink-0" />
+
+          <span className="truncate text-[9px] min-[400px]:text-[10px] sm:text-xs lg:text-sm font-semibold">
+            Factures
+          </span>
+
+          <span className={
+            'shrink-0 text-[9px] sm:text-xs font-bold tabular-nums rounded px-0.5 sm:px-1.5 py-0.5 ' +
+            (view === 'factures'
+              ? 'bg-white/20 text-white'
+              : 'bg-gray-100 text-gray-700')
+          }>
             {factures.length}
           </span>
-        </button>
-      </div>
 
-      {error && (
+        </button>
+
+      </div>
+{error && (
         <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg flex items-center gap-2 text-red-700 text-sm">
           <AlertCircle size={16} />
           {error}
         </div>
       )}
 
+      {mediaDialog && typeof document !== 'undefined' && createPortal(
+        <div className="fixed inset-0 z-[9990] flex items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true" aria-label="Envoi de media">
+          <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl overflow-hidden">
+            <div className="bg-blue-700 text-white p-4 font-bold">{mediaDialog.type === 'photo' ? 'Photo' : 'Video'} de campagne — {mediaDialog.r.numeroCommande}</div>
+            <div className="p-4 space-y-3">
+              <p className="text-sm break-all">{mediaDialog.file.name}</p>
+              {mediaDialog.type === 'photo' && <label className="block text-sm font-medium">Date reelle d’affichage<input type="date" className="block w-full border rounded-lg p-2 mt-1" value={mediaDialog.date} min={mediaDialog.r.dateDebut} onChange={e => {const date=e.currentTarget.value; setMediaDialog(p=>p ? {...p,date} : null);}} /></label>}
+              <p className="text-xs text-amber-700">Les dates de campagne peuvent etre decalees selon les regles existantes.</p>
+              {mediaError && <p className="text-sm text-red-600">{mediaError}</p>}
+              <div className="flex gap-2"><button type="button" className="flex-1 border rounded-lg p-2" onClick={()=>setMediaDialog(null)}>Annuler</button><button type="button" className="flex-1 bg-blue-600 text-white rounded-lg p-2" onClick={()=>void sendMedia()}>Enregistrer</button></div>
+            </div>
+          </div>
+        </div>, document.body)}
+      {creating && <AdminCreateReservation onClose={() => setCreating(false)} onSuccess={async () => { setCreating(false); await loadAll(true); }} />}
+      {editing && <ModificationModal isOpen={true} reservation={modalData(editing)} onClose={() => setEditing(null)} onSuccess={async () => { setEditing(null); await loadAll(true); }} />}
+      {extending && <ProlongationModal isOpen={true} reservation={modalData(extending)} onClose={() => setExtending(null)} onSuccess={() => { setExtending(null); void loadAll(true); }} />}
       {/* ============ RÉSERVATIONS ============ */}
       {view === 'reservations' && (
         <>
-          <div className="grid grid-cols-3 gap-4 mb-6">
-            <div className="bg-emerald-50 rounded-xl p-4 text-center border border-emerald-200">
-              <p className="text-2xl font-bold text-emerald-600">{enCours.length}</p>
-              <p className="text-xs text-gray-500">En cours</p>
-            </div>
-            <div className="bg-amber-50 rounded-xl p-4 text-center border border-amber-200">
-              <p className="text-2xl font-bold text-amber-600">{futures.length}</p>
-              <p className="text-xs text-gray-500">Futures</p>
-            </div>
-            <div className="bg-gray-50 rounded-xl p-4 text-center border border-gray-200">
-              <p className="text-2xl font-bold text-gray-600">{passees.length}</p>
-              <p className="text-xs text-gray-500">Passées</p>
-            </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 px-2 py-2 text-xs text-gray-600">
+
+            <span className="font-semibold">
+              {groupedClients.length} client(s)
+              {' - '}
+              {new Set(data.map(r => r.id)).size} reservation(s)
+            </span>
+
+            <span>
+              Classement : derniere reservation
+            </span>
+
           </div>
 
-          <div className="flex gap-2 mb-4">
-            {tabs.map((tab) => {
-              const isActive = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={
-                    'flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold transition ' +
-                    (isActive
-                      ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/30'
-                      : 'bg-white text-gray-600 hover:bg-gray-50 border border-gray-200')
-                  }
-                >
-                  <tab.icon size={16} />
-                  {tab.label}
-                  <span
-                    className={
-                      'px-2 py-0.5 rounded-full text-xs ' +
-                      (isActive ? 'bg-white/20 text-white' : 'bg-gray-100 text-gray-600')
-                    }
-                  >
-                    {tab.count}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="space-y-3">
+          <div
+            data-gdp-reservations-scroll="true"
+            className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y space-y-4 pr-1 pb-2"
+            style={{ scrollbarGutter: 'stable' }}
+          >
             {data.length === 0 ? (
               <div className="text-center py-12 bg-white rounded-xl border border-gray-200">
                 <Calendar size={48} className="text-gray-300 mx-auto mb-3" />
                 <p className="text-gray-500">Aucune réservation dans cette catégorie</p>
               </div>
             ) : (
-              data.map((res, idx) => {
+              groupedClients.map((group, groupIndex) => (
+
+                <section
+                  key={group.key}
+                  className="rounded-xl border border-gray-200 bg-gray-50 p-2 sm:p-3 space-y-3"
+                >
+
+                  <header className="flex items-center gap-3 rounded-lg border border-gray-200 bg-white p-3">
+
+                    <div className="shrink-0 w-11 h-11 rounded-lg bg-blue-600 text-white flex items-center justify-center font-bold text-lg">
+                      {group.name.trim().charAt(0).toUpperCase() || '?'}
+                    </div>
+
+                    <div className="flex-1 min-w-0">
+
+                      <h2 className="font-bold text-sm sm:text-base text-gray-800 break-words">
+                        {groupIndex + 1}. {group.name}
+                      </h2>
+
+                      <p className="text-xs text-gray-500">
+                        {new Set(group.reservations.map(r => r.id)).size}
+                        {' reservation(s)'}
+                      </p>
+
+                    </div>
+
+                    <div className="shrink-0 rounded-full bg-blue-50 text-blue-700 px-3 py-1 text-xs font-bold">
+                      #{groupIndex + 1}
+                    </div>
+
+                  </header>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-2 sm:gap-3">
+
+                    {group.reservations.map((res, idx) => {
+
+                const rowTab = currentRows.has(res)
+                  ? 'enCours'
+                  : futureRows.has(res)
+                    ? 'futures'
+                    : 'passees';
+
                 const statusClass =
-                  activeTab === 'enCours'
+                  rowTab === 'enCours'
                     ? 'bg-emerald-100 text-emerald-700'
-                    : activeTab === 'futures'
+                    : rowTab === 'futures'
                       ? 'bg-amber-100 text-amber-700'
                       : 'bg-gray-100 text-gray-600';
 
                 const statusLabel =
-                  activeTab === 'enCours'
+                  rowTab === 'enCours'
                     ? 'En cours'
-                    : activeTab === 'futures'
+                    : rowTab === 'futures'
                       ? 'À venir'
                       : 'Terminée';
 
                 return (
                   <motion.div
                     key={res.idLigne || res.id || idx}
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: idx * 0.03 }}
-                    className="bg-white rounded-xl border border-gray-200 p-4 shadow-sm hover:shadow-md transition"
+                    initial={false}
+                    className="bg-white rounded-lg border border-gray-200 p-2 sm:p-3 shadow-sm hover:shadow-md transition"
                   >
+                    {res.photoCampagneUrl ? <a href={res.photoCampagneUrl} target="_blank" rel="noreferrer"><img src={res.photoCampagneUrl} alt="Photo campagne" loading="lazy" className="w-full h-40 object-contain bg-gray-100 rounded mb-2" /></a> : <div className="h-40 bg-gray-100 rounded mb-2 flex items-center justify-center text-xs text-gray-500">Aucune photo de campagne</div>}
+                    {res.videoCampagneUrl && <video src={res.videoCampagneUrl} controls preload="none" className="w-full max-h-40 mb-2" />}
+                    {mediaBusy === String(res.id) && <div role="status" className="mb-2 rounded-lg bg-blue-50 p-2 text-xs text-blue-700">Enregistrement en cours...</div>}
+                    <div className="flex flex-wrap gap-1 mb-2 text-xs">
+                      <button type="button" onClick={() => setEditing(res)} className="border rounded p-2">Modifier</button>
+                      <button type="button" onClick={() => setExtending(res)} className="border rounded p-2">Prolonger</button>
+                      {(['photo','video'] as const).map(type => <label key={type} className="border rounded p-2 cursor-pointer">+ {type}<input type="file" className="sr-only" disabled={mediaBusy !== null} accept={type === 'photo' ? 'image/*' : 'video/mp4,video/webm,video/quicktime'} onChange={e => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if(file) void uploadMedia(res,file,type); }} /></label>)}
+                    </div>
                     <div className="flex flex-wrap justify-between items-start gap-2">
                       <div>
                         <h3 className="font-bold text-gray-800">
@@ -516,7 +793,13 @@ export function AdminReservationsList(_props: AdminReservationsListProps) {
                     </div>
                   </motion.div>
                 );
-              })
+                    })}
+
+                  </div>
+
+                </section>
+
+              ))
             )}
           </div>
         </>
@@ -524,7 +807,11 @@ export function AdminReservationsList(_props: AdminReservationsListProps) {
 
       {/* ============ FACTURES ============ */}
       {view === 'factures' && (
-        <div className="space-y-3">
+        <div
+          data-gdp-factures-scroll="true"
+          className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y space-y-1.5 sm:space-y-2 pr-1 pb-2"
+          style={{ scrollbarGutter: 'stable' }}
+        >
           {factures.length === 0 ? (
             <div className="text-center py-12 bg-white rounded-xl border border-gray-200">
               <FileText size={48} className="text-gray-300 mx-auto mb-3" />
@@ -537,10 +824,10 @@ export function AdminReservationsList(_props: AdminReservationsListProps) {
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: idx * 0.03 }}
-                className="bg-white rounded-xl border border-gray-200 p-4 shadow-sm hover:shadow-md transition"
+                className="bg-white rounded-lg border border-gray-200 p-2 sm:p-3 shadow-sm hover:shadow-md transition"
               >
                 <div className="flex flex-wrap justify-between items-start gap-3">
-                  <div className="flex-1 min-w-[240px]">
+                  <div className="flex-1 min-w-0 sm:min-w-[240px]">
                     <div className="flex items-center gap-2 mb-1">
                       <FileText size={16} className="text-emerald-600" />
                       <h3 className="font-bold text-gray-800 font-mono">{f.numeroFacture}</h3>

@@ -1,38 +1,87 @@
-// src/app/api/notifications/[id]/route.ts
 
-import { NextResponse } from 'next/server';
+import { withGdpAudit } from '@/lib/gdpAudit';
 import { execute } from '@/lib/db';
 
-export async function PATCH(
-  request: Request,
-  { params }: { params: { id: string } }
-) {
-  try {
-    await execute(
-      `UPDATE notifications SET est_lu = 1 WHERE id_notification = ?`,
-      [Number(params.id)]
-    );
+import {
+    requireNotificationUser,
+    notificationId,
+    notificationError
+} from '@/lib/gdpNotificationSecurity';
 
-    return NextResponse.json({ success: true });
-  } catch (error) {
-    console.error('❌ PATCH /api/notifications/[id]:', error);
-    return NextResponse.json({ error: 'Erreur serveur' }, { status: 500 });
-  }
+type Context = {
+    params: Promise<{ id: string }>
+};
+
+async function handlePATCH(
+    request: Request,
+    context: Context
+) {
+
+    try {
+
+        const userId = await requireNotificationUser(request);
+
+        const id = notificationId(
+            (await context.params).id
+        );
+
+        const result = await execute(
+            'UPDATE notifications ' +
+            'SET est_lu = 1, lu_le = COALESCE(lu_le, NOW()) ' +
+            'WHERE id_notification = ? AND id_utilisateur = ?',
+            [id, userId]
+        );
+
+        if (!result.affectedRows) {
+
+            return Response.json(
+                { error: 'Notification introuvable' },
+                { status: 404 }
+            );
+        }
+
+        return Response.json({ success: true });
+
+    } catch (error) {
+
+        return notificationError(error);
+    }
 }
 
-export async function DELETE(
-  request: Request,
-  { params }: { params: { id: string } }
+async function handleDELETE(
+    request: Request,
+    context: Context
 ) {
-  try {
-    await execute(
-      `DELETE FROM notifications WHERE id_notification = ?`,
-      [Number(params.id)]
-    );
 
-    return NextResponse.json({ success: true });
-  } catch (error) {
-    console.error('❌ DELETE /api/notifications/[id]:', error);
-    return NextResponse.json({ error: 'Erreur serveur' }, { status: 500 });
-  }
+    try {
+
+        const userId = await requireNotificationUser(request);
+
+        const id = notificationId(
+            (await context.params).id
+        );
+
+        const result = await execute(
+            'DELETE FROM notifications ' +
+            'WHERE id_notification = ? AND id_utilisateur = ?',
+            [id, userId]
+        );
+
+        if (!result.affectedRows) {
+
+            return Response.json(
+                { error: 'Notification introuvable' },
+                { status: 404 }
+            );
+        }
+
+        return Response.json({ success: true });
+
+    } catch (error) {
+
+        return notificationError(error);
+    }
 }
+
+export const PATCH = withGdpAudit(handlePATCH);
+export const DELETE = withGdpAudit(handleDELETE);

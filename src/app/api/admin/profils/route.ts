@@ -1,3 +1,4 @@
+import { withGdpAudit } from "@/lib/gdpAudit";
 ﻿// src/app/api/admin/profils/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import jwt from 'jsonwebtoken';
@@ -7,7 +8,7 @@ export const dynamic = 'force-dynamic';
 
 const ALLOWED_PROFILES = ['SUPER_ADMIN', 'ADMIN'];
 
-export async function GET(request: NextRequest) {
+ async function gdpAuditInternal_GET(request: NextRequest) {
   try {
     const token = request.cookies.get('auth_token')?.value;
     if (!token) {
@@ -67,3 +68,5 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Erreur serveur' }, { status: 500 });
   }
 }
+
+export const GET = withGdpAudit(gdpAuditInternal_GET);

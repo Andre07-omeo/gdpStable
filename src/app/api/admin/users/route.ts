@@ -1,6 +1,7 @@
+import { withGdpAudit } from "@/lib/gdpAudit";
 // src/app/api/admin/users/route.ts
 import { NextRequest, NextResponse } from 'next/server';
-import { checkAdminAccess } from '@/lib/auth/checkAdminAccess';
+import { checkGdpUsersAccess } from '@/lib/gdpServerSecurity';
 import { query } from '@/lib/db';
 import bcrypt from 'bcryptjs';
 
@@ -11,14 +12,261 @@ const FOUNDER_EMAIL = 'omeongaandre2@gmail.com';
 // ============================================
 // GET : liste des users
 // ============================================
-export async function GET(request: NextRequest) {
-  const auth = checkAdminAccess(request);
+ async function gdpAuditInternal_GET(request: NextRequest) {
+  const auth = await checkGdpUsersAccess(request);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
 
+  
+
+  // GDP_ADMIN_PRESENCE_V96
+
+  if (new URL(request.url).searchParams.get('mode') === 'presence') {
+
+    const role = String(auth.profil || '')
+      .trim()
+      .toUpperCase();
+
+    if (!['ADMIN','SUPER_ADMIN'].includes(role)) {
+
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Acces presence refuse'
+        },
+        { status: 403 }
+      );
+    }
+
+    try {
+
+      const presenceRows = await query(`
+
+        SELECT
+
+          u.id_user AS id,
+
+          u.actif,
+
+          DATE_FORMAT(
+            u.derniere_connexion,
+            '%d/%m/%Y %H:%i:%s'
+          ) AS derniere_connexion,
+
+          DATE_FORMAT(
+            s.last_signal,
+            '%d/%m/%Y %H:%i:%s'
+          ) AS derniere_activite,
+
+          DATE_FORMAT(
+            s.last_interaction,
+            '%d/%m/%Y %H:%i:%s'
+          ) AS derniere_interaction,
+
+          DATE_FORMAT(
+            s.last_logout,
+            '%d/%m/%Y %H:%i:%s'
+          ) AS derniere_deconnexion,
+
+          CASE
+            WHEN u.actif = 1
+            THEN COALESCE(s.online,0)
+            ELSE 0
+          END AS en_ligne,
+
+          CASE
+            WHEN u.actif = 1
+            THEN COALESCE(s.active_now,0)
+            ELSE 0
+          END AS interaction_active
+
+        FROM user u
+
+        LEFT JOIN (
+
+          SELECT
+
+            id_user,
+
+            MAX(last_activity) AS last_signal,
+
+            MAX(last_interaction) AS last_interaction,
+
+            MAX(disconnected_at) AS last_logout,
+
+            MAX(
+              CASE
+                WHEN disconnected_at IS NULL
+                AND last_activity >=
+                    NOW(3) - INTERVAL 60 SECOND
+                THEN 1
+                ELSE 0
+              END
+            ) AS online,
+
+            MAX(
+              CASE
+                WHEN disconnected_at IS NULL
+                AND last_activity >=
+                    NOW(3) - INTERVAL 60 SECOND
+                AND last_interaction >=
+                    NOW(3) - INTERVAL 60 SECOND
+                THEN 1
+                ELSE 0
+              END
+            ) AS active_now
+
+          FROM user_presence
+
+          GROUP BY id_user
+
+        ) s ON s.id_user = u.id_user
+
+        ORDER BY u.nom ASC
+
+      `) as any[];
+
+      function dateKey(value: string | null) {
+
+        if (!value) return '';
+
+        const parts = value.split(' ');
+        const date = parts[0].split('/');
+
+        if (date.length !== 3) return '';
+
+        return date[2] +
+               date[1] +
+               date[0] +
+               (parts[1] || '');
+      }
+
+      const agents = presenceRows.map(row => {
+
+        const events = [
+
+          {
+            date: row.derniere_deconnexion,
+            label: 'Dernière déconnexion'
+          },
+
+          {
+            date: row.derniere_interaction,
+            label: 'Dernière activité'
+          },
+
+          {
+            date: row.derniere_connexion,
+            label: 'Dernière connexion connue'
+          }
+
+        ].filter(event => !!event.date);
+
+        events.sort((a,b) =>
+
+          dateKey(b.date).localeCompare(
+            dateKey(a.date)
+          )
+        );
+
+        const latest = events[0];
+
+        const enabled =
+          Number(row.actif) === 1;
+
+        const online =
+          enabled &&
+          Number(row.en_ligne) === 1;
+
+        const active =
+          online &&
+          Number(row.interaction_active) === 1;
+
+        return {
+
+          ...row,
+
+          id: Number(row.id),
+
+          en_ligne: online,
+
+          interaction_active: active,
+
+          dernier_evenement:
+            latest?.date || null,
+
+          dernier_evenement_libelle:
+            latest?.label ||
+            'Aucune donnée enregistrée',
+
+          etat_presence:
+            !enabled
+              ? 'DESACTIVE'
+              : !online
+                ? 'HORS_LIGNE'
+                : active
+                  ? 'EN_LIGNE'
+                  : 'INACTIF'
+        };
+
+      });
+
+      return NextResponse.json(
+        {
+          success: true,
+          total: agents.length,
+          agents
+        },
+        {
+          headers: {
+            'Cache-Control': 'no-store'
+          }
+        }
+      );
+
+    } catch(error) {
+
+      console.error(
+        '[ADMIN PRESENCE V96]',
+        error
+      );
+
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Erreur de recuperation de presence'
+        },
+        { status: 500 }
+      );
+    }
+  }
+
+
   const users = await query(
-    `SELECT u.*, p.code as profil_code, p.libelle as profil_libelle
+    `SELECT
+        u.id_user,
+        u.id_profil,
+        u.id_manager,
+        u.nom,
+        u.prenom,
+        u.email,
+        u.telephone,
+        u.fonction,
+        u.adresse,
+        u.code_postal,
+        u.ville_nom,
+        u.departement,
+        u.sexe,
+        u.zone_travail,
+        u.zone_niveau,
+        u.province_id,
+        u.ville_id,
+        u.commune_id,
+        u.actif,
+        u.derniere_connexion,
+        u.created_at,
+        u.updated_at, p.code as profil_code, p.libelle as profil_libelle
      FROM user u
      LEFT JOIN profil p ON u.id_profil = p.id_profil
      ORDER BY u.nom ASC`
@@ -30,8 +278,8 @@ export async function GET(request: NextRequest) {
 // ============================================
 // POST : créer un user
 // ============================================
-export async function POST(request: NextRequest) {
-  const auth = checkAdminAccess(request);
+ async function gdpAuditInternal_POST(request: NextRequest) {
+  const auth = await checkGdpUsersAccess(request);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
@@ -88,8 +336,8 @@ export async function POST(request: NextRequest) {
 // ============================================
 // PUT : modifier
 // ============================================
-export async function PUT(request: NextRequest) {
-  const auth = checkAdminAccess(request);
+ async function gdpAuditInternal_PUT(request: NextRequest) {
+  const auth = await checkGdpUsersAccess(request);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
@@ -134,8 +382,8 @@ export async function PUT(request: NextRequest) {
 // ============================================
 // DELETE
 // ============================================
-export async function DELETE(request: NextRequest) {
-  const auth = checkAdminAccess(request);
+ async function gdpAuditInternal_DELETE(request: NextRequest) {
+  const auth = await checkGdpUsersAccess(request);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
@@ -174,3 +422,8 @@ export async function DELETE(request: NextRequest) {
   await query(`DELETE FROM user WHERE id_user = ?`, [id]);
   return NextResponse.json({ success: true });
 }
+
+export const GET = withGdpAudit(gdpAuditInternal_GET);
+export const POST = withGdpAudit(gdpAuditInternal_POST);
+export const PUT = withGdpAudit(gdpAuditInternal_PUT);
+export const DELETE = withGdpAudit(gdpAuditInternal_DELETE);

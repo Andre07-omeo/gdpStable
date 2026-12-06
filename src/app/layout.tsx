@@ -1,3 +1,6 @@
+import GdpVisualNotifications from '@/components/shared/GdpVisualNotifications';
+import GdpGlobalNotificationSound from '@/components/shared/GdpGlobalNotificationSound';
+// GDP_GLOBAL_NOTIFICATION_SOUND_V2
 ﻿// src/app/layout.tsx
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
@@ -115,6 +118,9 @@ export default function RootLayout({
         <link rel="apple-touch-icon" sizes="57x57"   href="/icons/apple-touch-icon-57x57.png" />
       </head>
       <body>
+        <GdpGlobalNotificationSound />
+<GdpVisualNotifications />
+
         <AuthProvider>
           <CartProvider>{children}</CartProvider>
         </AuthProvider>

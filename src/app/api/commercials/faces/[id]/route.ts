@@ -1,3 +1,6 @@
+
+import { getGdpSharedPool } from '@/lib/gdpSharedPool';
+import { withGdpAudit } from "@/lib/gdpAudit";
 // src/app/api/commercials/faces/[id]/route.ts
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -6,7 +9,7 @@ import type { RowDataPacket } from 'mysql2';
 
 export const dynamic = 'force-dynamic';
 
-const pool = mysql.createPool({
+const pool = getGdpSharedPool({
   host: process.env.MYSQL_HOST || 'localhost',
   user: process.env.MYSQL_USER || 'root',
   password: process.env.MYSQL_PASSWORD || '',
@@ -19,7 +22,7 @@ const pool = mysql.createPool({
 // ============================================
 // GET : Détails d'une face + réservations
 // ============================================
-export async function GET(
+ async function gdpAuditInternal_GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -180,3 +183,5 @@ export async function GET(
     if (connection) connection.release();
   }
 }
+
+export const GET = withGdpAudit(gdpAuditInternal_GET);

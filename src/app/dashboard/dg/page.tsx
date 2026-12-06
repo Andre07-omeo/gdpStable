@@ -141,7 +141,7 @@ function NotificationsTab({ user }: { user: any }) {
   const handleMarkAsRead = async (id: string | number) => {
     try {
       await fetch(`/api/commercials/notifications/${id}/read`, {
-        method: 'POST', credentials: 'include',
+        method: 'PATCH', credentials: 'include',
       });
       setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
     } catch (err) { console.error(err); }
@@ -150,7 +150,7 @@ function NotificationsTab({ user }: { user: any }) {
   const handleMarkAllAsRead = async () => {
     try {
       await fetch('/api/commercials/notifications/mark-all', {
-        method: 'POST', credentials: 'include',
+        method: 'PATCH', credentials: 'include',
       });
       setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
     } catch (err) { console.error(err); }
@@ -299,15 +299,25 @@ function CleanupBanner({ status, onRetry, onClose }: {
 // DGDashboardInner
 // ============================================
 function DGDashboardInner() {
+  const [dashboardStatus, setDashboardStatus] =
+    useState<'all' | 'libre' | 'reserve' | 'affiche' | 'panne'>('all');
+
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user, logout } = useAuth();
   const { addItem } = useCart();
-  const { panneaux, loading, error, refresh } = useCommercialData();
-  const { stats } = usePanneauxFilters({ panneaux });
+  const {
+    panneaux,
+    loading,
+    error,
+    refresh,
+    totalPanneauxEnPanne
+  } = useCommercialData();
+  
 
   const [filters, setFilters] = useState<PanneauFiltersState>(DEFAULT_FILTERS);
   const [reservationsMap, setReservationsMap] = useState<ReservationsMap>(createEmptyReservationsMap());
+  const { stats } = usePanneauxFilters({ panneaux, reservationsMap });
 
   const features = user ? getFeaturesByProfil(user.profil) : null;
 
@@ -318,6 +328,9 @@ function DGDashboardInner() {
   const [activeTab, setActiveTab] = useState<TabKey>(
     validTabs.includes(initialTab) ? initialTab : 'dashboard'
   );
+  const [managementSection, setManagementSection] =
+    useState<'reservations' | 'agents'>('reservations');
+
 
   const handleTabChange = useCallback((tab: TabKey) => {
     setActiveTab(tab);
@@ -326,7 +339,7 @@ function DGDashboardInner() {
     window.history.replaceState({}, '', url.toString());
   }, []);
 
-  const [isStatsExpanded, setIsStatsExpanded] = useState(false);
+  const [isStatsExpanded, setIsStatsExpanded] = useState(true);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const notificationIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const [cleanupStatus, setCleanupStatus] = useState<CleanupStatus>({ kind: 'idle' });
@@ -390,7 +403,16 @@ function DGDashboardInner() {
     if (!user) return;
     loadNotifications();
     if (notificationIntervalRef.current) clearInterval(notificationIntervalRef.current);
-    notificationIntervalRef.current = setInterval(loadNotifications, 30000);
+    notificationIntervalRef.current = setInterval(() => {
+
+        if (
+            document.visibilityState !== 'visible' ||
+            !navigator.onLine
+        ) return;
+
+        void loadNotifications();
+
+      }, 30000);
     return () => {
       if (notificationIntervalRef.current) {
         clearInterval(notificationIntervalRef.current);
@@ -406,7 +428,7 @@ function DGDashboardInner() {
     try {
       const response = await fetch('/api/reservations/clean', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Cleanup-Token': 'mon-token-securise-123456' },
+        headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify({ batch: 50 }),
       });
@@ -478,13 +500,79 @@ function DGDashboardInner() {
     });
   };
 
-  const statsCards = [
-    { label: 'Panneaux', value: stats.totalPanneaux, icon: <LayoutDashboard size={12} />, color: 'blue' as const },
-    { label: 'Faces', value: stats.totalFaces, icon: <MapPin size={12} />, color: 'indigo' as const },
-    { label: 'Libres', value: stats.totalLibres, icon: <FileText size={12} />, color: 'emerald' as const },
-    { label: 'Occupées', value: stats.totalOccupes, icon: <Users size={12} />, color: 'blue' as const },
-    { label: 'Réservées', value: stats.totalReserves, icon: <Calendar size={12} />, color: 'amber' as const },
-    { label: 'Rés. Futures', value: stats.totalReservationsFutures || 0, icon: <BarChart3 size={12} />, color: 'purple' as const },
+  
+const statsCards = [
+    {
+      label: 'Panneaux',
+      value: stats.totalPanneaux,
+      color: 'text-blue-700',
+      bg: 'bg-blue-50',
+      border: 'border-blue-200',
+      icon: <LayoutDashboard size={14} />
+    },
+    {
+      label: 'Faces',
+      value: stats.totalFaces,
+      color: 'text-indigo-700',
+      bg: 'bg-indigo-50',
+      border: 'border-indigo-200',
+      icon: <MapPin size={14} />
+    },
+    {
+      label: 'Faces libres',
+      value: stats.totalLibres,
+      color: 'text-emerald-700',
+      bg: 'bg-emerald-50',
+      border: 'border-emerald-200',
+      icon: <FileText size={14} />
+    },
+    {
+      label: 'Occupées',
+      value: stats.totalOccupes,
+      color: 'text-blue-700',
+      bg: 'bg-blue-50',
+      border: 'border-blue-200',
+      icon: <Users size={14} />
+    },
+    {
+      label: "En cours d'impression et d'affichage",
+      value: stats.totalReserves,
+      color: 'text-amber-700',
+      bg: 'bg-amber-50',
+      border: 'border-amber-200',
+      icon: <Calendar size={14} />
+    },
+    {
+      label: 'R\u00e9s. futures',
+      value: stats.totalReservationsFutures || 0,
+      color: 'text-purple-700',
+      bg: 'bg-purple-50',
+      border: 'border-purple-200',
+      icon: <BarChart3 size={14} />
+    },
+    {
+      label: 'Panneaux ou faces en panne',
+      value: totalPanneauxEnPanne,
+      color: 'text-red-700',
+      bg: 'bg-red-50',
+      border: 'border-red-200',
+      icon: (
+        <svg
+          width="14"
+          height="14"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M10.3 3.8L2 18a2 2 0 001.7 3h16.6a2 2 0 001.7-3L13.7 3.8a2 2 0 00-3.4 0z"/>
+          <path d="M12 9v4"/>
+          <path d="M12 17h.01"/>
+        </svg>
+      )
+    }
   ];
 
   const tauxOccupation = useMemo(() => {
@@ -500,6 +588,7 @@ function DGDashboardInner() {
       id_panneau: p.id_panneau || p.idPan || p.id,
       idPan: p.idPan || p.id,
       nom: p.nom || 'Panneau sans nom',
+      dimension: p.dimension || '',
       adresse: p.adresse || 'Adresse non définie',
       latitude: p.latitude || p.lat || 0,
       longitude: p.longitude || p.lng || 0,
@@ -507,6 +596,8 @@ function DGDashboardInner() {
       etatPanneau: p.etatPanneau || p.etat,
       a_probleme: p.a_probleme || false,
       faces: p.faces || [],
+      raison_probleme: p.raison_probleme || null,
+      date_probleme: p.date_probleme || null,
       commune: p.commune || '', province: p.province || '', ville: p.ville || '',
     }));
   }, [panneaux]);
@@ -548,7 +639,7 @@ function DGDashboardInner() {
     { key: 'map' as TabKey, icon: <Map size={16} />, label: 'Carte interactive', shortLabel: 'Carte' },
     { key: 'pending' as TabKey, icon: <Clock size={16} />, label: 'Réservations', shortLabel: 'Réserv.' },
     { key: 'notifications' as TabKey, icon: <Bell size={16} />, label: 'Notifications', shortLabel: 'Notifs' },
-    { key: 'agents' as TabKey, icon: <Users size={16} />, label: 'Gestion des agents', shortLabel: 'Agents' },
+    { key: 'agents' as TabKey, icon: <Users size={16} />, label: 'Gestions', shortLabel: 'Gestions' },
   ];
 
   return (
@@ -556,6 +647,9 @@ function DGDashboardInner() {
       {/* HEADER */}
       <div className="shrink-0">
         <CommercialHeader
+          managementSection={managementSection}
+          onManagementSectionChange={setManagementSection}
+
           user={user}
           onLogout={logout}
           onRefresh={refreshData}
@@ -571,38 +665,40 @@ function DGDashboardInner() {
           }}
           onReportsToggle={features?.canViewReports ? () => setIsReportsOpen(true) : undefined}
           onPredictionsToggle={features?.canViewPredictions ? () => setIsPredictionsOpen(true) : undefined}
-          onTeamManagementToggle={features?.canManageTeam ? () => setIsTeamManagementOpen(true) : undefined}
+          onTeamManagementToggle={
+      features?.canManageTeam
+        ? () => {
+            setManagementSection('agents');
+            handleTabChange('agents');
+          }
+        : undefined
+    }
           onReservationsManagementToggle={features?.canModifyReservations ? () => setIsReservationsManagementOpen(true) : undefined}
           notificationCount={unreadCount}
+        
+          activeTab={activeTab}
+          navigation={tabs.map(tab => ({
+            key: tab.key,
+            label: tab.label,
+            icon: tab.icon,
+            onClick: () => handleTabChange(tab.key),
+          }))}
+        
+          dashboardStatus={
+            activeTab === 'dashboard'
+              ? dashboardStatus
+              : undefined
+          }
+          onDashboardStatusChange={setDashboardStatus}
         />
       </div>
 
       {/* TABS */}
-      <div className="shrink-0 bg-gray-50 border-b border-gray-200 overflow-x-auto scrollbar-hide">
-        <div className="w-full max-w-[1920px] mx-auto px-3 sm:px-4 md:px-6 lg:px-8 xl:px-10 2xl:px-12">
-          <div className="flex gap-1 sm:gap-2 md:gap-4">
-            {tabs.map((tab) => (
-              <button key={tab.key} onClick={() => handleTabChange(tab.key)}
-                className={`relative flex flex-row items-center gap-1 sm:gap-2 px-3 sm:px-4 md:px-6 py-2.5 sm:py-3 font-bold text-xs sm:text-sm transition border-b-2 whitespace-nowrap flex-shrink-0 ${
-                  activeTab === tab.key ? 'border-emerald-600 text-emerald-600' : 'border-transparent text-gray-500 hover:text-gray-700'
-                }`}>
-                <span className="[&>svg]:w-4 [&>svg]:h-4">{tab.icon}</span>
-                <span className="sm:hidden">{tab.shortLabel}</span>
-                <span className="hidden sm:inline">{tab.label}</span>
-                {tab.key === 'notifications' && unreadCount > 0 && (
-                  <span className="absolute -top-1 -right-0.5 min-w-[18px] h-[18px] px-1 bg-red-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center">
-                    {unreadCount > 99 ? '99+' : unreadCount}
-                  </span>
-                )}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
+      {/* Navigation integree au header */}
 
       {/* CONTENU PRINCIPAL */}
       <main className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden">
-        <div className="w-full max-w-[1920px] mx-auto px-3 sm:px-4 md:px-6 lg:px-8 xl:px-10 2xl:px-12 py-3 sm:py-4 md:py-6">
+        <div className="w-full min-w-0 max-w-[1920px] 2xl:max-w-none mx-auto px-3 sm:px-4 md:px-6 lg:px-8 xl:px-10 2xl:px-12 py-3 sm:py-4 md:py-6">
           <CleanupBanner status={cleanupStatus} onRetry={() => executerNettoyage(true)} onClose={() => setCleanupStatus({ kind: 'idle' })} />
 
           {/* ============================================
@@ -626,18 +722,60 @@ function DGDashboardInner() {
                 </div>
               </button>
 
-              <div className={`stats-grid-6 mb-4 sm:mb-6 ${isStatsExpanded ? 'grid' : 'hidden lg:grid'}`}>
-                {statsCards.map((card, i) => (
-                  <StatCard key={i} label={card.label} value={card.value} icon={card.icon} color={card.color} loading={loading} />
-                ))}
-              </div>
+              
+<div
+  className={
+    'w-full min-w-0 grid-cols-12 md:grid-cols-7 gap-1 sm:gap-1.5 lg:gap-2 mb-2 ' +
+    (isStatsExpanded ? 'grid' : 'hidden lg:grid')
+  }
+>
+  {statsCards.map((card, index) => (
+    <div
+      key={index}
+      title={card.label}
+      className={
+        'min-w-0 rounded-lg border flex flex-col items-center justify-center ' +
+        'px-1 py-1.5 sm:px-2 sm:py-2 ' +
+        'min-h-[64px] md:min-h-[76px] shadow-sm ' +
+        (index < 4
+          ? 'col-span-3 md:col-span-1 '
+          : 'col-span-4 md:col-span-1 ') +
+        card.bg + ' ' + card.border
+      }
+    >
+      <div className={
+        'flex items-center justify-center gap-1 min-w-0 ' +
+        card.color
+      }>
+        <span className="hidden sm:flex shrink-0">
+          {card.icon}
+        </span>
+
+        <span className="font-black tabular-nums leading-none text-base sm:text-xl lg:text-2xl">
+          {loading ? '...' : (card.value ?? '\u2014')}
+        </span>
+      </div>
+
+      <div className={
+        'mt-1 w-full text-center font-semibold ' +
+        'text-[9px] sm:text-[10px] xl:text-[11px] ' +
+        'leading-tight whitespace-normal break-words ' +
+        card.color
+      }>
+        {card.label}
+      </div>
+    </div>
+  ))}
+</div>
 
               <div className="w-full">
                 <PanneauFilters filters={filters} onFiltersChange={setFilters}
                   totalResults={panneauxFiltres.length} totalPanneaux={transformedPanneaux.length} />
 
                 <PanneauxTable panneaux={panneauxFiltres as any}
-                  onFaceClick={openFaceDetails} onReserveClick={handleReserveClick} loading={loading} />
+                  onFaceClick={openFaceDetails} onReserveClick={handleReserveClick} loading={loading} 
+                  dashboardStatus={dashboardStatus}
+                />
               </div>
             </>
           )}
@@ -664,14 +802,71 @@ function DGDashboardInner() {
           )}
 
           {/* ONGLET AGENTS */}
-          {activeTab === 'agents' && (
-            <div className="w-full bg-white rounded-2xl shadow-lg border border-emerald-100 p-4 sm:p-6">
-              <h3 className="font-bold text-gray-800 mb-4 flex items-center gap-2">
-                <Award className="w-5 h-5 text-emerald-600" /> Gestion des agents
-              </h3>
-              <TeamManagementModal isOpen={true} onClose={() => handleTabChange('dashboard')} />
-            </div>
-          )}
+          
+{activeTab === 'agents' && (
+
+  <div className="w-full min-w-0 flex-1">
+
+    {/* Navigation mobile de Gestions uniquement */}
+    
+
+    {managementSection === 'reservations' && (
+      ['DG', 'PDG', 'CHEF_COMMERCIAL'].includes(
+        String(user?.profil || '')
+      ) ? (
+
+        <ReservationsManagementModal
+          isOpen={true}
+          inline={true}
+          onClose={() => handleTabChange('dashboard')}
+        />
+
+      ) : (
+
+        <p className="p-4 text-sm text-gray-600">
+          Acc&egrave;s non autoris&eacute;.
+        </p>
+
+      )
+    )}
+
+    
+
+{managementSection === 'agents' && (
+
+  <section
+    role="tabpanel"
+    className="w-full min-w-0 flex-1"
+  >
+
+    {features?.canManageTeam ? (
+
+      <TeamManagementModal
+        isOpen={true}
+        inline={true}
+        onClose={() =>
+          handleTabChange('dashboard')
+        }
+      />
+
+    ) : (
+
+      <p className="p-4 text-sm text-gray-600">
+        Acc&egrave;s non autoris&eacute;.
+      </p>
+
+    )}
+
+  </section>
+
+)}
+
+
+
+  </div>
+
+)}
+
 
           {/* ONGLET STRATÉGIE — conservé pour plus tard */}
           {activeTab === 'strategie' && (

@@ -1,16 +1,17 @@
+
+import { getGdpSharedPool } from '@/lib/gdpSharedPool';
+import { withGdpAudit } from "@/lib/gdpAudit";
 // src/app/api/reservations/clean/route.ts
 
 import { NextRequest, NextResponse } from 'next/server';
 import mysql from 'mysql2/promise';
 import type { RowDataPacket } from 'mysql2';
 import jwt from 'jsonwebtoken';
+import { normalizeRole } from '@/lib/userRoles';
 
 export const dynamic = 'force-dynamic';
 
-const CLEANUP_TOKEN =
-  process.env.CLEANUP_API_TOKEN || 'mon-token-securise-123456';
-
-const pool = mysql.createPool({
+const pool = getGdpSharedPool({
   host: process.env.MYSQL_HOST || 'localhost',
   user: process.env.MYSQL_USER || 'root',
   password: process.env.MYSQL_PASSWORD || '',
@@ -29,8 +30,9 @@ function isAuthorized(request: NextRequest): boolean {
   const headerToken =
     request.headers.get('x-cleanup-token') ||
     request.headers.get('X-Cleanup-Token');
+  const configuredCleanupToken = process.env.CLEANUP_API_TOKEN;
 
-  if (headerToken && headerToken === CLEANUP_TOKEN) {
+  if (headerToken && configuredCleanupToken && headerToken === configuredCleanupToken) {
     console.log('✅ Nettoyage autorisé via header');
     return true;
   }
@@ -41,8 +43,12 @@ function isAuthorized(request: NextRequest): boolean {
       const JWT_SECRET = process.env.JWT_SECRET;
       if (JWT_SECRET) {
         const decoded: any = jwt.verify(authToken, JWT_SECRET);
-        const allowed = ['CHEF_COMMERCIAL', 'ADMIN', 'SUPER_ADMIN', 'PDG', 'DG'];
-        if (decoded && allowed.includes(decoded.profil)) {
+        const role = normalizeRole(decoded?.profil || decoded?.role);
+        const allowed = [
+          'CHEF_COMMERCIAL', 'ADMIN', 'ADMIN_SYSTEM',
+          'SUPER_ADMIN', 'PDG', 'DG',
+        ];
+        if (decoded && role && allowed.includes(role)) {
           console.log(`✅ Nettoyage autorisé via session (${decoded.email})`);
           return true;
         }
@@ -81,7 +87,7 @@ const CLEANUP_WHERE_CLAUSE = `
 // ============================================
 // 🧹 POST : Nettoyage effectif
 // ============================================
-export async function POST(request: NextRequest) {
+ async function gdpAuditInternal_POST(request: NextRequest) {
   let connection: mysql.PoolConnection | null = null;
 
   try {
@@ -261,7 +267,7 @@ export async function POST(request: NextRequest) {
 // ============================================
 // 🔍 GET : Simulation (sans modification)
 // ============================================
-export async function GET(request: NextRequest) {
+ async function gdpAuditInternal_GET(request: NextRequest) {
   let connection: mysql.PoolConnection | null = null;
 
   try {
@@ -359,3 +365,6 @@ export async function GET(request: NextRequest) {
     if (connection) connection.release();
   }
 }
+
+export const POST = withGdpAudit(gdpAuditInternal_POST);
+export const GET = withGdpAudit(gdpAuditInternal_GET);

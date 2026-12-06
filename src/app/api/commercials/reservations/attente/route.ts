@@ -1,3 +1,6 @@
+
+import { getGdpSharedPool } from '@/lib/gdpSharedPool';
+import { withGdpAudit } from "@/lib/gdpAudit";
 // src/app/api/commercials/reservations/attente/route.ts
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -5,7 +8,7 @@ import mysql from 'mysql2/promise';
 import jwt from 'jsonwebtoken';
 export const dynamic = 'force-dynamic';
 
-const pool = mysql.createPool({
+const pool = getGdpSharedPool({
   host: process.env.MYSQL_HOST || 'localhost',
   user: process.env.MYSQL_USER || 'root',
   password: process.env.MYSQL_PASSWORD || '',
@@ -20,14 +23,14 @@ function getUserIdFromToken(request: NextRequest): number | null {
     const token = request.cookies.get('auth_token')?.value || 
                   request.headers.get('Authorization')?.replace('Bearer ', '');
     if (!token) return null;
-    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'votre_secret') as any;
+    const decoded = jwt.verify(token, process.env.JWT_SECRET!) as any;
     return decoded.userId || decoded.id || null;
   } catch {
     return null;
   }
 }
 
-export async function GET(request: NextRequest) {
+ async function gdpAuditInternal_GET(request: NextRequest) {
   try {
     const userId = getUserIdFromToken(request);
     
@@ -158,3 +161,5 @@ export async function GET(request: NextRequest) {
     );
   }
 }
+
+export const GET = withGdpAudit(gdpAuditInternal_GET);

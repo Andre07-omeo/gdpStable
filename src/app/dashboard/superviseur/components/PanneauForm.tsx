@@ -1,9 +1,13 @@
 'use client';
+import { gdpGlobalFetch } from '@/lib/gdpGlobalCache';
+
+import { gdpReferenceFetch } from '@/lib/gdpLocalCache';
+
 
 export const dynamic = 'force-dynamic';
 
 // src/app/dashboard/superviseur/components/PanneauForm.tsx
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import {
     X, Plus, Trash2, Save, Loader2,
     ChevronRight, ChevronLeft, Layout, Ruler
@@ -80,7 +84,7 @@ export default function PanneauForm({
 
     const loadTypesFace = async () => {
         try {
-            const res = await fetch('/api/type-face');
+            const res = await gdpGlobalFetch('/api/type-face');
             if (res.ok) {
                 const data = await res.json();
                 setTypesFace(data);
@@ -94,6 +98,8 @@ export default function PanneauForm({
 
     useEffect(() => {
         if (!isOpen) return;
+
+        setStep(1);
 
         const init = async () => {
             const isMobileDevice = /android|webos|iphone|ipad|ipod|blackberry|windows phone/i.test(navigator.userAgent);
@@ -185,25 +191,125 @@ export default function PanneauForm({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isOpen, panneauToEdit]);
 
-    const handleLocationChange = (selection: any) => {
-        setLocation(selection);
-        setFormData(prev => ({
-            ...prev,
-            pays_id: selection.paysId?.toString() || '',
-            province_id: selection.provinceId?.toString() || '',
-            ville_id: selection.villeId?.toString() || '',
-            commune_id: selection.communeId?.toString() || '',
-        }));
-    };
+    // GDP_LOCATION_LOOP_FIX_V1
 
-    const handlePositionChange = (newPosition: { lat: number; lng: number; accuracy: number } | null) => {
-        setPosition(newPosition);
-        setFormData(prev => ({
-            ...prev,
-            latitude: newPosition ? newPosition.lat.toString() : '',
-            longitude: newPosition ? newPosition.lng.toString() : '',
-        }));
-    };
+    const handleLocationChange = useCallback((selection: any) => {
+
+        const normalizeId = (value: unknown): number | undefined => {
+
+            const id = Number(value);
+
+            return Number.isSafeInteger(id) && id > 0
+                ? id
+                : undefined;
+        };
+
+        const next = {
+            paysId: normalizeId(selection?.paysId),
+            provinceId: normalizeId(selection?.provinceId),
+            villeId: normalizeId(selection?.villeId),
+            communeId: normalizeId(selection?.communeId),
+        };
+
+        setLocation(previous => {
+
+            if (
+                previous.paysId === next.paysId &&
+                previous.provinceId === next.provinceId &&
+                previous.villeId === next.villeId &&
+                previous.communeId === next.communeId
+            ) {
+
+                return previous;
+            }
+
+            return next;
+        });
+
+        setFormData(previous => {
+
+            const pays_id = next.paysId?.toString() || '';
+            const province_id = next.provinceId?.toString() || '';
+            const ville_id = next.villeId?.toString() || '';
+            const commune_id = next.communeId?.toString() || '';
+
+            if (
+                previous.pays_id === pays_id &&
+                previous.province_id === province_id &&
+                previous.ville_id === ville_id &&
+                previous.commune_id === commune_id
+            ) {
+
+                return previous;
+            }
+
+            return {
+                ...previous,
+                pays_id,
+                province_id,
+                ville_id,
+                commune_id,
+            };
+        });
+
+    }, []);
+
+    const handlePositionChange = useCallback((
+        newPosition: {
+            lat: number;
+            lng: number;
+            accuracy: number;
+        } | null
+    ) => {
+
+        setPosition(previous => {
+
+            if (!previous && !newPosition) {
+                return previous;
+            }
+
+            if (
+                previous &&
+                newPosition &&
+                previous.lat === newPosition.lat &&
+                previous.lng === newPosition.lng &&
+                previous.accuracy === newPosition.accuracy
+            ) {
+
+                return previous;
+            }
+
+            return newPosition;
+        });
+
+        setFormData(previous => {
+
+            const latitude =
+                newPosition
+                    ? newPosition.lat.toString()
+                    : '';
+
+            const longitude =
+                newPosition
+                    ? newPosition.lng.toString()
+                    : '';
+
+            if (
+                previous.latitude === latitude &&
+                previous.longitude === longitude
+            ) {
+
+                return previous;
+            }
+
+            return {
+                ...previous,
+                latitude,
+                longitude,
+            };
+        });
+
+    }, []);
 
     const addFace = () => {
         setFaceCounter(prev => prev + 1);
@@ -333,7 +439,7 @@ export default function PanneauForm({
                 : '/api/panneaux/enregistrer';
             const method = isEditMode ? 'PUT' : 'POST';
 
-            const res = await fetch(url, {
+            const res = await gdpGlobalFetch(url, {
                 method,
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(data),

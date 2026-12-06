@@ -1,14 +1,31 @@
 // src/lib/mailer.ts
 import { Resend } from 'resend';
 
-const resend = new Resend(process.env.RESEND_API_KEY);
+
+let resend: Resend | undefined;
+
+function getGdpResend_resend(): Resend {
+
+    if (!process.env.RESEND_API_KEY?.trim()) {
+        throw new Error(
+            'Service email non configure : RESEND_API_KEY manquante'
+        );
+    }
+
+    if (!resend) {
+        resend = new Resend(process.env.RESEND_API_KEY);
+    }
+
+    return resend;
+}
+
 
 export async function sendPasswordResetEmail({
   to, nom, prenom, resetUrl,
 }: {
   to: string; nom: string; prenom: string; resetUrl: string;
 }) {
-  await resend.emails.send({
+  await getGdpResend_resend().emails.send({
     from: 'GDP <omeongaandre2@gmail.com>',  // ou ton domaine vérifié
     to,
     subject: '🔐 Réinitialisation de votre mot de passe',
@@ -29,5 +46,5 @@ export async function sendPasswordResetEmail({
 }
 
 export async function sendMail({ to, subject, html }: { to: string; subject: string; html: string }) {
-  await resend.emails.send({ from: 'MapCommercial <onboarding@resend.dev>', to, subject, html });
+  await getGdpResend_resend().emails.send({ from: 'MapCommercial <onboarding@resend.dev>', to, subject, html });
 }

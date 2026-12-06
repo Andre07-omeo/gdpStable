@@ -181,7 +181,7 @@ function NotificationsTab({ user }: { user: any }) {
   const handleMarkAsRead = async (id: string | number) => {
     try {
       await fetch(`/api/commercials/notifications/${id}/read`, {
-        method: 'POST',
+        method: 'PATCH',
         credentials: 'include',
       });
       setNotifications((prev) =>
@@ -195,7 +195,7 @@ function NotificationsTab({ user }: { user: any }) {
   const handleMarkAllAsRead = async () => {
     try {
       await fetch('/api/commercials/notifications/mark-all', {
-        method: 'POST',
+        method: 'PATCH',
         credentials: 'include',
       });
       setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
@@ -510,12 +510,21 @@ function CleanupBanner({
 // 🆕 COMPOSANT INTERNE PRINCIPAL
 // ============================================
 function CommercialDashboardInner() {
+  const [dashboardStatus, setDashboardStatus] =
+    useState<'all' | 'libre' | 'reserve' | 'affiche' | 'panne'>('all');
+
   const router = useRouter();
   const searchParams = useSearchParams();
 
   const { user, logout } = useAuth();
   const { addItem } = useCart();
-  const { panneaux, loading, error, refresh } = useCommercialData();
+  const {
+    panneaux,
+    loading,
+    error,
+    refresh,
+    totalPanneauxEnPanne
+  } = useCommercialData();
 
   const [reservationsMap, setReservationsMap] = useState<ReservationsMap>(
     createEmptyReservationsMap()
@@ -566,7 +575,7 @@ function CommercialDashboardInner() {
     window.history.replaceState({}, '', url.toString());
   }, []);
 
-  const [isStatsExpanded, setIsStatsExpanded] = useState(false);
+  const [isStatsExpanded, setIsStatsExpanded] = useState(true);
 
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const notificationIntervalRef = useRef<NodeJS.Timeout | null>(null);
@@ -650,8 +659,15 @@ function CommercialDashboardInner() {
     }
 
     notificationIntervalRef.current = setInterval(() => {
-      loadNotifications();
-    }, 30000);
+
+        if (
+            document.visibilityState !== 'visible' ||
+            !navigator.onLine
+        ) return;
+
+        void loadNotifications();
+
+      }, 30000);
 
     return () => {
       if (notificationIntervalRef.current) {
@@ -663,6 +679,11 @@ function CommercialDashboardInner() {
 
   const executerNettoyage = useCallback(
     async (force: boolean = false) => {
+      const cleanupRoles = [
+        'SUPER_ADMIN', 'ADMIN_SYSTEM', 'ADMIN', 'DG', 'PDG', 'CHEF_COMMERCIAL',
+      ];
+      if (!cleanupRoles.includes(String(user?.profil || '').toUpperCase())) return;
+
       if (cleanupStatus.kind === 'running') {
         console.log('⏭️ [Nettoyage] Déjà en cours');
         return;
@@ -674,10 +695,7 @@ function CommercialDashboardInner() {
       try {
         const response = await fetch('/api/reservations/clean', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Cleanup-Token': 'mon-token-securise-123456',
-          },
+          headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
           body: JSON.stringify({ batch: 50 }),
         });
@@ -717,7 +735,7 @@ function CommercialDashboardInner() {
         });
       }
     },
-    [refresh, reloadReservationsMap, cleanupStatus.kind]
+    [refresh, reloadReservationsMap, cleanupStatus.kind, user]
   );
 
   useEffect(() => {
@@ -826,37 +844,79 @@ function CommercialDashboardInner() {
     handleTabChange('notifications');
   };
 
-  const statsCards = [
+  
+const statsCards = [
     {
       label: 'Panneaux',
       value: stats.totalPanneaux,
-      icon: <LayoutDashboard size={12} />,
-      color: 'blue' as const,
+      color: 'text-blue-700',
+      bg: 'bg-blue-50',
+      border: 'border-blue-200',
+      icon: <LayoutDashboard size={14} />
     },
     {
       label: 'Faces',
       value: stats.totalFaces,
-      icon: <MapPin size={12} />,
-      color: 'indigo' as const,
+      color: 'text-indigo-700',
+      bg: 'bg-indigo-50',
+      border: 'border-indigo-200',
+      icon: <MapPin size={14} />
     },
     {
-      label: 'Libres',
+      label: 'Faces libres',
       value: stats.totalLibres,
-      icon: <FileText size={12} />,
-      color: 'emerald' as const,
+      color: 'text-emerald-700',
+      bg: 'bg-emerald-50',
+      border: 'border-emerald-200',
+      icon: <FileText size={14} />
     },
     {
-      label: 'Occupées',
+      label: 'Faces affichées',
       value: stats.totalOccupes,
-      icon: <Users size={12} />,
-      color: 'blue' as const,
+      color: 'text-blue-700',
+      bg: 'bg-blue-50',
+      border: 'border-blue-200',
+      icon: <Users size={14} />
     },
     {
-      label: 'Réservées',
+      label: "En cours d'impression et d'affichage",
       value: stats.totalReserves,
-      icon: <Calendar size={12} />,
-      color: 'amber' as const,
+      color: 'text-amber-700',
+      bg: 'bg-amber-50',
+      border: 'border-amber-200',
+      icon: <Calendar size={14} />
     },
+    {
+      label: 'R\u00e9s. futures',
+      value: stats.totalReservationsFutures || 0,
+      color: 'text-purple-700',
+      bg: 'bg-purple-50',
+      border: 'border-purple-200',
+      icon: <BarChart3 size={14} />
+    },
+    {
+      label: 'Panneaux ou faces en panne',
+      value: totalPanneauxEnPanne,
+      color: 'text-red-700',
+      bg: 'bg-red-50',
+      border: 'border-red-200',
+      icon: (
+        <svg
+          width="14"
+          height="14"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M10.3 3.8L2 18a2 2 0 001.7 3h16.6a2 2 0 001.7-3L13.7 3.8a2 2 0 00-3.4 0z"/>
+          <path d="M12 9v4"/>
+          <path d="M12 17h.01"/>
+        </svg>
+      )
+    }
   ];
 
   const unreadCount = useMemo(
@@ -869,6 +929,7 @@ function CommercialDashboardInner() {
       id_panneau: p.id_panneau || p.idPan || p.id,
       idPan: p.idPan || p.id,
       nom: p.nom || 'Panneau sans nom',
+      dimension: p.dimension || '',
       adresse: p.adresse || 'Adresse non définie',
       latitude: p.latitude || p.lat || 0,
       longitude: p.longitude || p.lng || 0,
@@ -876,6 +937,8 @@ function CommercialDashboardInner() {
       etatPanneau: p.etatPanneau || p.etat,
       a_probleme: p.a_probleme || false,
       faces: p.faces || [],
+      raison_probleme: p.raison_probleme || null,
+      date_probleme: p.date_probleme || null,
       commune: p.commune || '',
       province: p.province || '',
       ville: p.ville || '',
@@ -1020,42 +1083,30 @@ function CommercialDashboardInner() {
               : undefined
           }
           notificationCount={unreadCount}
+        
+          activeTab={activeTab}
+          navigation={tabs.map(tab => ({
+            key: tab.key,
+            label: tab.label,
+            icon: tab.icon,
+            onClick: () => handleTabChange(tab.key),
+          }))}
+        
+          dashboardStatus={
+            activeTab === 'dashboard'
+              ? dashboardStatus
+              : undefined
+          }
+          onDashboardStatusChange={setDashboardStatus}
         />
       </div>
 
       {/* TABS (Compactés) */}
-      <div className="shrink-0 bg-white border-b border-gray-200 overflow-x-auto scrollbar-hide">
-        <div className="w-full max-w-[1920px] 2xl:max-w-[2560px] mx-auto px-2 sm:px-4 lg:px-6">
-          <div className="flex gap-0.5 sm:gap-1 md:gap-2">
-            {tabs.map((tab) => (
-              <button
-                key={tab.key}
-                onClick={() => handleTabChange(tab.key)}
-                className={`relative flex flex-row items-center gap-1 sm:gap-2 px-2 sm:px-3 md:px-4 py-2 sm:py-2.5 font-bold text-[11px] sm:text-xs md:text-sm transition border-b-2 whitespace-nowrap flex-shrink-0 ${
-                  activeTab === tab.key
-                    ? 'border-blue-600 text-blue-600 bg-blue-50/50'
-                    : 'border-transparent text-gray-500 hover:text-gray-700 hover:bg-gray-50'
-                }`}
-              >
-                <span className="[&>svg]:w-3.5 [&>svg]:h-3.5 sm:[&>svg]:w-4 sm:[&>svg]:h-4">
-                  {tab.icon}
-                </span>
-                <span className="sm:hidden">{tab.shortLabel}</span>
-                <span className="hidden sm:inline">{tab.label}</span>
-                {tab.key === 'notifications' && unreadCount > 0 && (
-                  <span className="absolute -top-1 -right-0.5 min-w-[16px] h-[16px] px-1 bg-red-500 text-white text-[9px] font-bold rounded-full flex items-center justify-center">
-                    {unreadCount > 99 ? '99+' : unreadCount}
-                  </span>
-                )}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
+      {/* Navigation integree au header */}
 
       {/* CONTENU PRINCIPAL */}
       <main className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden flex flex-col">
-        <div className="w-full max-w-[1920px] 2xl:max-w-[2560px] mx-auto px-2 sm:px-4 lg:px-6 py-2 flex-1 flex flex-col min-h-0">
+        <div className="w-full min-w-0 max-w-[1920px] 2xl:max-w-none mx-auto px-2 sm:px-4 lg:px-6 py-2 flex-1 flex flex-col min-h-0">
           
           {/* 🧹 Bandeau de nettoyage */}
           <CleanupBanner
@@ -1094,22 +1145,51 @@ function CommercialDashboardInner() {
               </button>
 
               {/* Grille des stats */}
-              <div
-                className={`grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-1.5 sm:gap-2 mb-2 ${
-                  isStatsExpanded ? 'grid' : 'hidden lg:grid'
-                }`}
-              >
-                {statsCards.map((card, index) => (
-                  <StatCard
-                    key={index}
-                    label={card.label}
-                    value={card.value}
-                    icon={card.icon}
-                    color={card.color}
-                    loading={loading}
-                  />
-                ))}
-              </div>
+              
+<div
+  className={
+    'w-full min-w-0 grid-cols-12 md:grid-cols-7 gap-1 sm:gap-1.5 lg:gap-2 mb-2 ' +
+    (isStatsExpanded ? 'grid' : 'hidden lg:grid')
+  }
+>
+  {statsCards.map((card, index) => (
+    <div
+      key={index}
+      title={card.label}
+      className={
+        'min-w-0 rounded-lg border flex flex-col items-center justify-center ' +
+        'px-1 py-1.5 sm:px-2 sm:py-2 ' +
+        'min-h-[64px] md:min-h-[76px] shadow-sm ' +
+        (index < 4
+          ? 'col-span-3 md:col-span-1 '
+          : 'col-span-4 md:col-span-1 ') +
+        card.bg + ' ' + card.border
+      }
+    >
+      <div className={
+        'flex items-center justify-center gap-1 min-w-0 ' +
+        card.color
+      }>
+        <span className="hidden sm:flex shrink-0">
+          {card.icon}
+        </span>
+
+        <span className="font-black tabular-nums leading-none text-base sm:text-xl lg:text-2xl">
+          {loading ? '...' : (card.value ?? '\u2014')}
+        </span>
+      </div>
+
+      <div className={
+        'mt-1 w-full text-center font-semibold ' +
+        'text-[9px] sm:text-[10px] xl:text-[11px] ' +
+        'leading-tight whitespace-normal break-words ' +
+        card.color
+      }>
+        {card.label}
+      </div>
+    </div>
+  ))}
+</div>
 
               {/* Filtres compactés */}
               <div className="compact-filters shrink-0">
@@ -1128,6 +1208,8 @@ function CommercialDashboardInner() {
                   onFaceClick={openFaceDetails}
                   onReserveClick={handleReserveClick}
                   loading={loading}
+                
+                  dashboardStatus={dashboardStatus}
                 />
               </div>
             </div>

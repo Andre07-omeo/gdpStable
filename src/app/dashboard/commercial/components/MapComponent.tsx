@@ -1,4 +1,9 @@
 'use client';
+import { gdpPanelNetworkRead } from '@/lib/gdpPanelNetworkRead';
+
+
+// GDP_OSM_STABLE_V1
+// GDP_LEAFLET_PUBLIC_CSS_V2
 
 export const dynamic = 'force-dynamic';
 
@@ -44,7 +49,7 @@ const TILE_URLS: Record<
   },
   osm: {
     url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-    attribution: '&copy; OpenStreetMap contributors',
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
     maxZoom: 19,
     filter: 'none',
   },
@@ -125,7 +130,7 @@ export default function MapComponent({
   const [center, setCenter] = useState<[number, number]>(DEFAULT_CENTER);
   const [zoom] = useState(DEFAULT_ZOOM);
   const [isMounted, setIsMounted] = useState(false);
-  const [mapMode, setMapMode] = useState<MapMode>('plan');
+  const [mapMode, setMapMode] = useState<MapMode>('osm');
 
   const [panneaux, setPanneaux] = useState<PanneauMap[]>([]);
   const [loading, setLoading] = useState(true);
@@ -203,7 +208,7 @@ export default function MapComponent({
   const fetchPanneaux = useCallback(async () => {
     setLoading(true);
     try {
-      const response = await fetch('/api/panneaux', {
+      const response = await gdpPanelNetworkRead('/api/panneaux', {
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
       });
@@ -232,13 +237,21 @@ export default function MapComponent({
 
   useEffect(() => {
     setIsMounted(true);
-    if (!document.getElementById('leaflet-css')) {
-      const link = document.createElement('link');
-      link.id = 'leaflet-css';
-      link.rel = 'stylesheet';
-      link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
-      document.head.appendChild(link);
+    // GDP Leaflet local stylesheet.
+
+    let leafletStylesheet =
+      document.getElementById('leaflet-css') as HTMLLinkElement | null;
+
+    if (!leafletStylesheet) {
+
+      leafletStylesheet = document.createElement('link');
+      leafletStylesheet.id = 'leaflet-css';
+      leafletStylesheet.rel = 'stylesheet';
+
+      document.head.appendChild(leafletStylesheet);
     }
+
+    leafletStylesheet.href = '/vendor/leaflet/leaflet.css';
   }, []);
 
   useEffect(() => {
@@ -254,9 +267,27 @@ export default function MapComponent({
 
   const panneauxAvecCoordonnees = useMemo(() => {
     return panneauxFiltres.filter((p) => {
-      const lat = Number(p.latitude) || 0;
-      const lng = Number(p.longitude) || 0;
-      return Boolean(lat && lng);
+      if (
+        p.latitude === null ||
+        p.latitude === undefined ||
+        p.longitude === null ||
+        p.longitude === undefined ||
+        String(p.latitude).trim() === '' ||
+        String(p.longitude).trim() === ''
+      ) return false;
+
+      const lat = Number(p.latitude);
+      const lng = Number(p.longitude);
+
+      return (
+        Number.isFinite(lat) &&
+        Number.isFinite(lng) &&
+        lat >= -90 &&
+        lat <= 90 &&
+        lng >= -180 &&
+        lng <= 180 &&
+        !(lat === 0 && lng === 0)
+      );
     });
   }, [panneauxFiltres]);
 
@@ -365,15 +396,49 @@ export default function MapComponent({
       applyTileLayer(L, map, mapMode);
       renderMarkers(L, markersLayer);
 
-      resizeObserver = new ResizeObserver(() => {
-        map.invalidateSize({ animate: false });
-      });
-      resizeObserver.observe(mapContainerRef.current);
+      if (typeof ResizeObserver !== 'undefined') {
+
+        resizeObserver = new ResizeObserver(() => {
+
+          if (mapInstanceRef.current === map) {
+            map.invalidateSize({ animate: false });
+          }
+
+        });
+
+        resizeObserver.observe(mapContainerRef.current);
+      }
 
       setTimeout(() => {
-        map.invalidateSize({ animate: false });
+
+        if (
+          !cancelled &&
+          mapInstanceRef.current === map
+        ) {
+          map.invalidateSize({ animate: false });
+        }
+
       }, 150);
-    })();
+
+    })().catch(error => {
+
+      if (cancelled) return;
+
+      console.error(
+        '[GDP MAP] Initialisation Leaflet impossible',
+        error
+      );
+
+      resizeObserver?.disconnect();
+
+      if (mapInstanceRef.current) {
+        mapInstanceRef.current.remove();
+        mapInstanceRef.current = null;
+        tileLayerRef.current = null;
+        markersLayerRef.current = null;
+      }
+
+    });
 
     return () => {
       cancelled = true;
@@ -404,7 +469,7 @@ export default function MapComponent({
   };
 
   const containerClassName =
-    'relative w-full h-[70dvh] min-h-[420px] sm:h-[75dvh] sm:min-h-[520px] lg:h-[80dvh] lg:min-h-[620px] xl:h-[82dvh] min-[2000px]:min-h-[950px] overflow-hidden rounded-xl';
+    'gdp-commercial-responsive-map relative w-full h-[70dvh] min-h-[280px] sm:h-[75dvh] sm:min-h-[400px] lg:h-[80dvh] lg:min-h-[500px] xl:h-[82dvh] min-[2000px]:min-h-[600px] overflow-hidden rounded-xl';
 
   if (!isMounted || loading) {
     return (

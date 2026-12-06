@@ -1,5 +1,7 @@
 'use client';
 
+import { ouvrirFactureOfficielle } from '@/lib/gdpFactureOfficielle';
+
 export const dynamic = 'force-dynamic';
 
 // src/app/dashboard/commercial/components/ProlongationModal.tsximport React, { useState, useEffect } from 'react';
@@ -39,8 +41,9 @@ export function ProlongationModal({
   reservation,
 }: ProlongationModalProps) {
   const [nouvelleDateFin, setNouvelleDateFin] = useState('');
-  const [montantProlongation, setMontantProlongation] = useState<number>(0);
+  const [montantProlongation, setMontantProlongation] = useState<string>('');
   const [modePaiement, setModePaiement] = useState('comptant');
+  const [devise, setDevise] = useState('CDF');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [joursRestants, setJoursRestants] = useState(0);
@@ -60,19 +63,28 @@ export function ProlongationModal({
       defaultDate.setDate(defaultDate.getDate() + 30);
       setNouvelleDateFin(defaultDate.toISOString().split('T')[0]);
 
-      setMontantProlongation(reservation.prix_vente_net || 0);
+      setMontantProlongation('');
+      setError(null);
     }
   }, [reservation]);
 
   const handleSubmit = async () => {
-    if (!reservation) return;
+    if (!reservation || loading) return;
 
     if (!nouvelleDateFin) {
       setError('Veuillez choisir une nouvelle date de fin');
       return;
     }
 
-    if (montantProlongation <= 0) {
+    const montant = Number(
+      montantProlongation.trim().replace(',', '.')
+    );
+
+    if (
+      !/^\d+(?:[.,]\d{1,2})?$/.test(montantProlongation.trim()) ||
+      !Number.isFinite(montant) ||
+      montant <= 0
+    ) {
       setError('Veuillez saisir un montant supérieur à 0');
       return;
     }
@@ -89,40 +101,76 @@ export function ProlongationModal({
           credentials: 'include',
           body: JSON.stringify({
             nouvelle_date_fin: nouvelleDateFin,
-            montant_prolongation: montantProlongation,
+            montant_prolongation: montant,
             mode_paiement: modePaiement,
+            devise,
           }),
         }
       );
 
       const data = await response.json();
 
-      if (data.success) {
-        // Demander si l'utilisateur veut imprimer la facture
-        const imprimer = confirm(
-          `✅ Prolongation réussie !\n\n` +
-          `Nouvelle date fin: ${nouvelleDateFin}\n` +
-          `Jours ajoutés: ${data.data.jours_prolongation}\n` +
-          `${data.data.futures_reservations_decalees} réservation(s) future(s) décalée(s)\n` +
-          `Facture: ${data.data.numero_facture_prolongation || 'Non générée'}\n\n` +
-          `Voulez-vous imprimer la facture de prolongation ?`
-        );
+      if (response.ok && data.success) {
 
-        if (imprimer && data.data.id_facture_prolongation) {
-          window.open(
-            `/dashboard/commercial/facture/print/${data.data.id_facture_prolongation}`,
-            '_blank'
+        if (!data.data?.facturePayload) {
+
+          setError(
+            'Prolongation enregistree, mais donnees de facture indisponibles.'
           );
+
+          return;
         }
 
-        onSuccess();
-        onClose();
+        ouvrirFactureOfficielle(
+          data.data.facturePayload
+        );
+
+        return;
       } else {
         setError(data.error || 'Erreur lors de la prolongation');
       }
     } catch (err: any) {
       setError(err.message || 'Erreur réseau');
     } finally {
+      setLoading(false);
+    }
+  };
+
+
+  const reprendreFacturation = async () => {
+
+    if (!reservation || loading) return;
+
+    setLoading(true);
+
+    try {
+
+      const response = await fetch(
+        '/api/commercials/reservations/' +
+        reservation.id_reservation +
+        '/facturation',
+        {
+          credentials: 'include',
+          cache: 'no-store'
+        }
+      );
+
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(
+          result.error || 'Aucune facture en attente.'
+        );
+      }
+
+      ouvrirFactureOfficielle(result.data);
+
+    } catch (error: any) {
+
+      setError(error.message);
+
+    } finally {
+
       setLoading(false);
     }
   };
@@ -225,6 +273,15 @@ export function ProlongationModal({
               </div>
             </div>
 
+            <button
+              type="button"
+              disabled={loading}
+              onClick={reprendreFacturation}
+              className="w-full border border-blue-200 rounded-lg p-2 text-xs text-blue-700"
+            >
+              Reprendre une facturation en attente
+            </button>
+
             {/* Erreur */}
             {error && (
               <div className="flex items-center gap-2 p-2.5 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700">
@@ -259,19 +316,20 @@ export function ProlongationModal({
                 {/* Montant */}
                 <div>
                   <label className="block text-xs font-bold text-gray-700 mb-1">
-                    Montant de la prolongation (FC){' '}
+                    Montant HT de la prolongation ({devise}){' '}
                     <span className="text-red-500">*</span>
                   </label>
                   <div className="relative">
                     <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
                     <input
-                      type="number"
+                      type="text"
+                      inputMode="decimal"
+                      autoComplete="off"
+                      placeholder="Saisir le montant HT"
                       value={montantProlongation}
                       onChange={(e) =>
-                        setMontantProlongation(Number(e.target.value) || 0)
+                        setMontantProlongation(e.target.value)
                       }
-                      min={0}
-                      step="100"
                       className="w-full pl-9 pr-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
                     />
                   </div>
@@ -279,6 +337,23 @@ export function ProlongationModal({
                     Prix actuel :{' '}
                     {Number(reservation.prix_vente_net || 0).toLocaleString()} FC
                   </p>
+                </div>
+
+                
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 mb-1">
+                    Devise
+                  </label>
+
+                  <select
+                    value={devise}
+                    disabled={loading}
+                    onChange={e => setDevise(e.target.value)}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                  >
+                    <option value="CDF">CDF - Franc congolais</option>
+                    <option value="USD">USD - Dollar americain</option>
+                  </select>
                 </div>
 
                 {/* Mode paiement */}
@@ -330,3 +405,4 @@ export function ProlongationModal({
     </AnimatePresence>
   );
 }
+// GDP_PROLONGATION_MONTANT_V1

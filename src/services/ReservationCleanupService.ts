@@ -1,3 +1,5 @@
+
+import { getGdpSharedPool } from '@/lib/gdpSharedPool';
 // src/services/ReservationCleanupService.ts
 
 import mysql from 'mysql2/promise';
@@ -5,7 +7,7 @@ import mysql from 'mysql2/promise';
 // ============================================
 // CONFIGURATION BASE DE DONNÉES
 // ============================================
-const pool = mysql.createPool({
+const pool = getGdpSharedPool({
   host: process.env.MYSQL_HOST || 'localhost',
   user: process.env.MYSQL_USER || 'root',
   password: process.env.MYSQL_PASSWORD || '',

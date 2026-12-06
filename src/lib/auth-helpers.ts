@@ -1,9 +1,17 @@
-// src/lib/auth-helpers.ts
-import { NextRequest } from 'next/server';
-import { db } from '@/lib/db';
 
-// 🎯 UNIQUE SUPER ADMIN AUTORISÉ
-const SUPER_ADMIN_EMAIL = 'omeongaandre2@gmail.com';
+// GDP_SUPER_ADMIN_SECURITY_V2
+
+import 'server-only';
+
+import type { NextRequest } from 'next/server';
+import jwt from 'jsonwebtoken';
+import { createHash } from 'crypto';
+import { db } from '@/lib/db';
+import { getJwtSecret } from '@/lib/jwt-secret';
+import type { RowDataPacket } from 'mysql2';
+
+const SUPER_ADMIN_EMAIL =
+  'omeongaandre2@gmail.com';
 
 export interface AuthCheckResult {
   ok: boolean;
@@ -13,124 +21,142 @@ export interface AuthCheckResult {
   profil?: string;
 }
 
-// ============================================
-// 🔐 DÉCODER LE JWT (même logique que middleware)
-// ============================================
-function decodeJwt(token: string): { email?: string; profil?: string; userId?: number } | null {
-  try {
-    const parts = token.split('.');
-    if (parts.length !== 3) return null;
-
-    const base64Url = parts[1];
-    const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-
-    // Décoder en UTF-8 (compatible Node & Edge)
-    const jsonPayload =
-      typeof atob !== 'undefined'
-        ? decodeURIComponent(
-            atob(base64)
-              .split('')
-              .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
-              .join('')
-          )
-        : Buffer.from(base64, 'base64').toString('utf-8');
-
-    const data = JSON.parse(jsonPayload);
-    return {
-      email: data.email || data.mail,
-      profil: data.profil || data.role,
-      userId: data.id || data.userId,
-    };
-  } catch {
-    return null;
-  }
+interface AdminRow extends RowDataPacket {
+  id_user: number;
+  email: string;
+  actif: number;
+  profil: string;
+  revoked: number;
 }
 
-/**
- * Vérifie que l'utilisateur est le SUPER ADMIN désigné
- * 🔒 Accès strictement réservé à omeongaandre2@gmail.com
- */
-export async function requireSuperAdmin(req: NextRequest): Promise<AuthCheckResult> {
+export async function requireSuperAdmin(
+  req: NextRequest
+): Promise<AuthCheckResult> {
+
+  const denied = (): AuthCheckResult => ({
+    ok: false,
+    error: 'Acces non autorise'
+  });
+
   try {
-    // ============ SOURCE 1 : Cookie auth_token (ton système) ============
-    const authToken =
-      req.cookies.get('auth_token')?.value ||
-      req.cookies.get('session_token')?.value ||
-      req.cookies.get('token')?.value;
 
-    let userEmail: string | null = null;
-    let userProfil: string | null = null;
-    let userId: number | undefined;
+    const cookieToken =
+      req.cookies.get('auth_token')?.value;
 
-    if (authToken) {
-      const decoded = decodeJwt(authToken);
-      if (decoded?.email) {
-        userEmail = decoded.email;
-        userProfil = decoded.profil || null;
-        userId = decoded.userId;
+    const bearerToken =
+      req.headers
+        .get('authorization')
+        ?.match(/^Bearer\s+([^\s]+)$/i)?.[1];
+
+    if (
+      cookieToken &&
+      bearerToken &&
+      cookieToken !== bearerToken
+    ) {
+      return denied();
+    }
+
+    const token = cookieToken || bearerToken;
+
+    if (!token || token.length > 8192) {
+      return denied();
+    }
+
+    const secret = getJwtSecret();
+
+    if (!secret) {
+      return denied();
+    }
+
+    const decoded = jwt.verify(
+      token,
+      secret,
+      {
+        algorithms: ['HS256']
       }
+    );
+
+    if (
+      typeof decoded === 'string' ||
+      typeof decoded.exp !== 'number' ||
+      decoded.exp <= Math.floor(Date.now() / 1000)
+    ) {
+      return denied();
     }
 
-    // ============ SOURCE 2 : Header Authorization Bearer ============
-    if (!userEmail) {
-      const authHeader = req.headers.get('authorization');
-      if (authHeader?.startsWith('Bearer ')) {
-        const token = authHeader.substring(7);
-        const decoded = decodeJwt(token);
-        if (decoded?.email) {
-          userEmail = decoded.email;
-          userProfil = decoded.profil || null;
-          userId = decoded.userId;
-        }
-      }
+    const userId = Number(
+      decoded.id_user ??
+      decoded.userId ??
+      decoded.id
+    );
+
+    if (
+      !Number.isSafeInteger(userId) ||
+      userId <= 0
+    ) {
+      return denied();
     }
 
-    // ============ SOURCE 3 : Header x-user-email (dev uniquement) ============
-    // ⚠️ À RETIRER EN PRODUCTION
-    if (!userEmail && process.env.NODE_ENV === 'development') {
-      userEmail = req.headers.get('x-user-email');
+    if (
+      typeof decoded.email !== 'string' ||
+      decoded.email.toLowerCase() !==
+        SUPER_ADMIN_EMAIL.toLowerCase()
+    ) {
+      return denied();
     }
 
-    if (!userEmail) {
-      return { ok: false, error: 'Non authentifié. Veuillez vous reconnecter.' };
+    if (decoded.profil !== 'SUPER_ADMIN') {
+      return denied();
     }
 
-    // 🔒 VÉRIFICATION STRICTE : seul omeongaandre2@gmail.com
-    if (userEmail.toLowerCase() !== SUPER_ADMIN_EMAIL.toLowerCase()) {
-      return {
-        ok: false,
-        error: `Accès refusé. Seul ${SUPER_ADMIN_EMAIL} peut accéder à cette fonctionnalité.`,
-      };
+    const tokenHash = createHash('sha256')
+      .update(token)
+      .digest('hex');
+
+    const [rows] = await db.execute<AdminRow[]>(
+      `SELECT
+          u.id_user,
+          u.email,
+          u.actif,
+          p.code AS profil,
+          EXISTS(
+            SELECT 1
+            FROM gdp_revoked_sessions r
+            WHERE r.token_hash = ?
+          ) AS revoked
+        FROM user u
+        INNER JOIN profil p
+          ON p.id_profil = u.id_profil
+        WHERE u.id_user = ?
+        LIMIT 1`,
+      [tokenHash, userId]
+    );
+
+    const user = rows[0];
+
+    if (
+      !user ||
+      Number(user.actif) !== 1 ||
+      Number(user.revoked) !== 0 ||
+      user.profil !== 'SUPER_ADMIN' ||
+      user.email.toLowerCase() !==
+        SUPER_ADMIN_EMAIL.toLowerCase()
+    ) {
+      return denied();
     }
 
-    // Vérifier en base (optionnel, pour cohérence)
-    try {
-      const [userRows]: any = await db.query(
-        `SELECT id, email, profil FROM user WHERE email = ? LIMIT 1`,
-        [userEmail]
-      );
-
-      if (userRows[0]) {
-        return {
-          ok: true,
-          email: userRows[0].email,
-          userId: userRows[0].id,
-          profil: userRows[0].profil,
-        };
-      }
-    } catch {
-      // Table user peut ne pas exister → on accepte l'email du JWT
-    }
-
-    // Fallback : accepter l'email décodé du JWT
     return {
       ok: true,
-      email: userEmail,
-      profil: userProfil || 'SUPER_ADMIN',
-      userId,
+      email: user.email,
+      userId: Number(user.id_user),
+      profil: user.profil
     };
-  } catch (error) {
-    console.error('Erreur auth check:', error);
-    return { ok: false, error: "Erreur d'authentification" };
+
+  } catch {
+
+    // Fail closed : aucune autorisation si
+    // JWT invalide ou base indisponible.
+
+    return denied();
   }
 }

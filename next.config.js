@@ -55,12 +55,12 @@ const nextConfig = {
 
   // ✅ 2. Ignore les erreurs TypeScript au build
   typescript: {
-    ignoreBuildErrors: true,
+    ignoreBuildErrors: false,
   },
 
   // ✅ 3. Ignore les erreurs ESLint au build
   eslint: {
-    ignoreDuringBuilds: true,
+    ignoreDuringBuilds: false,
   },
 
   // ============================================================
@@ -149,7 +149,7 @@ const nextConfig = {
     return [
       {
         source: '/site.webmanifest',
-        destination: '/manifest.json',
+        destination: '/manifest.webmanifest',
         permanent: true,
       },
     ];

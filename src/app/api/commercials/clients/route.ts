@@ -1,10 +1,13 @@
+
+import { getGdpSharedPool } from '@/lib/gdpSharedPool';
+import { withGdpAudit } from "@/lib/gdpAudit";
 // src/app/api/commercials/clients/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import mysql from 'mysql2/promise';
 
 export const dynamic = 'force-dynamic';
 
-const pool = mysql.createPool({
+const pool = getGdpSharedPool({
   host: process.env.MYSQL_HOST || '127.0.0.1',
   user: process.env.MYSQL_USER || 'root',
   password: process.env.MYSQL_PASSWORD || '',
@@ -47,7 +50,7 @@ function buildClientParams(raison_sociale: string, siret: string, telephone?: st
 // ============================================
 // GET
 // ============================================
-export async function GET(request: NextRequest) {
+ async function gdpAuditInternal_GET(request: NextRequest) {
   let connection;
   try {
     const search = request.nextUrl.searchParams.get('search');
@@ -82,7 +85,7 @@ export async function GET(request: NextRequest) {
 // ============================================
 // POST — Créer OU retourner le client existant
 // ============================================
-export async function POST(request: NextRequest) {
+ async function gdpAuditInternal_POST(request: NextRequest) {
   let connection;
 
   try {
@@ -187,3 +190,6 @@ export async function POST(request: NextRequest) {
     if (connection) connection.release();
   }
 }
+
+export const GET = withGdpAudit(gdpAuditInternal_GET);
+export const POST = withGdpAudit(gdpAuditInternal_POST);

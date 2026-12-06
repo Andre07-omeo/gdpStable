@@ -12,9 +12,9 @@ interface UserStatsProps {
 export function UserStatsComponent({ stats, loading = false }: UserStatsProps) {
   if (loading) {
     return (
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
+      <div className="grid gap-1.5 sm:gap-1.5 grid-cols-4 gap-1 sm:gap-2">
         {[...Array(4)].map((_, i) => (
-          <div key={i} className="bg-white rounded-xl p-4 border border-gray-200 animate-pulse">
+          <div key={i} className="bg-white rounded-xl p-1.5 border border-gray-200 animate-pulse">
             <div className="h-8 bg-gray-200 rounded w-3/4 mx-auto" />
             <div className="h-4 bg-gray-200 rounded w-1/2 mx-auto mt-2" />
           </div>
@@ -31,7 +31,7 @@ export function UserStatsComponent({ stats, loading = false }: UserStatsProps) {
   ];
 
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
+    <div className="grid gap-1.5 sm:gap-1.5 grid-cols-4 gap-1 sm:gap-2">
       {cards.map((card, index) => {
         const Icon = card.icon;
         const colors = {
@@ -49,7 +49,7 @@ export function UserStatsComponent({ stats, loading = false }: UserStatsProps) {
           >
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-xl sm:text-2xl font-bold">{card.value}</p>
+                <p className="text-xl sm:text-sm sm:text-lg font-bold">{card.value}</p>
                 <p className="text-[10px] sm:text-xs text-gray-500 uppercase tracking-wider">
                   {card.label}
                 </p>

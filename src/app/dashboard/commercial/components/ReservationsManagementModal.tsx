@@ -171,6 +171,44 @@ function ReservationsContent({ onClose, inline }: ContentProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [statutFilter, setStatutFilter] = useState('TOUS');
 
+  // GDP_RESERVATIONS_FILTERS_V1
+
+  const [filterMode, setFilterMode] =
+    useState<'toutes' | 'agent' | 'client'>('toutes');
+
+  const [agentFilter, setAgentFilter] =
+    useState('TOUS');
+
+  const [clientFilter, setClientFilter] =
+    useState('TOUS');
+
+  const [viewMode, setViewMode] =
+    useState<'grid' | 'list'>('grid');
+
+  const [detailReservation, setDetailReservation] =
+    useState<Reservation | null>(null);
+
+  const [loadError, setLoadError] =
+    useState('');
+
+  useEffect(() => {
+
+    if (!detailReservation) return;
+
+    const close = (event: KeyboardEvent) => {
+
+      if (event.key === 'Escape') {
+        setDetailReservation(null);
+      }
+    };
+
+    window.addEventListener('keydown', close);
+
+    return () =>
+      window.removeEventListener('keydown', close);
+
+  }, [detailReservation]);
+
   const [isProlongationOpen, setIsProlongationOpen] = useState(false);
   const [isModificationOpen, setIsModificationOpen] = useState(false);
   const [
@@ -188,21 +226,27 @@ function ReservationsContent({ onClose, inline }: ContentProps) {
   const fetchReservations = async () => {
     setLoading(true);
     try {
+      setLoadError('');
       const params = new URLSearchParams();
-      if (statutFilter !== 'TOUS') params.append('statut', statutFilter);
-      if (searchTerm) params.append('search', searchTerm);
 
       const response = await fetch(
         `/api/commercials/reservations-manage?${params.toString()}`,
-        { credentials: 'include' }
+        { credentials: 'include', cache: 'no-store' }
       );
       const data = await response.json();
 
-      if (data.success) {
-        setReservations(data.data || []);
+      if (!response.ok || !data.success) {
+        throw new Error('Chargement impossible');
       }
+
+      setReservations(
+        Array.isArray(data.data) ? data.data : []
+      );
     } catch (error) {
-      console.error('Erreur chargement réservations:', error);
+      console.error('Erreur chargement reservations:', error);
+      setLoadError(
+        'Impossible de charger les reservations. Actualisez la liste.'
+      );
     } finally {
       setLoading(false);
     }
@@ -213,17 +257,122 @@ function ReservationsContent({ onClose, inline }: ContentProps) {
   // ============================================
   useEffect(() => {
     if (activeTab === 'toutes') fetchReservations();
-  }, [statutFilter, activeTab]);
-
-  useEffect(() => {
-    if (activeTab !== 'toutes') return;
-    const t = setTimeout(() => fetchReservations(), 400);
-    return () => clearTimeout(t);
-  }, [searchTerm]);
+  }, [activeTab, user]);
 
   // ============================================
   // STATS
   // ============================================
+  const normalizeSearch = (value: unknown) =>
+    String(value ?? '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim();
+
+  const agents = React.useMemo(() => {
+
+    const map = new Map<string, string>();
+
+    for (const resa of reservations) {
+
+      if (!resa.commercial_id) continue;
+
+      const name = [
+        resa.commercial_prenom,
+        resa.commercial_nom
+      ].filter(Boolean).join(' ').trim();
+
+      map.set(
+        String(resa.commercial_id),
+        name || 'Agent ' + resa.commercial_id
+      );
+    }
+
+    return Array.from(map.entries()).sort(
+      (a, b) => a[1].localeCompare(b[1], 'fr')
+    );
+
+  }, [reservations]);
+
+  const clients = React.useMemo(() => {
+
+    const map = new Map<string, string>();
+
+    for (const resa of reservations) {
+
+      if (!resa.id_client) continue;
+
+      map.set(
+        String(resa.id_client),
+        resa.client_nom || 'Client ' + resa.id_client
+      );
+    }
+
+    return Array.from(map.entries()).sort(
+      (a, b) => a[1].localeCompare(b[1], 'fr')
+    );
+
+  }, [reservations]);
+
+  const filteredReservations = React.useMemo(() => {
+
+    const words = normalizeSearch(searchTerm)
+      .split(/\s+/)
+      .filter(Boolean);
+
+    return reservations.filter(resa => {
+
+      if (
+        statutFilter !== 'TOUS' &&
+        normalizeSearch(resa.statut) !==
+          normalizeSearch(statutFilter)
+      ) {
+        return false;
+      }
+
+      if (
+        filterMode === 'agent' &&
+        agentFilter !== 'TOUS' &&
+        String(resa.commercial_id) !== agentFilter
+      ) {
+        return false;
+      }
+
+      if (
+        filterMode === 'client' &&
+        clientFilter !== 'TOUS' &&
+        String(resa.id_client) !== clientFilter
+      ) {
+        return false;
+      }
+
+      const searchable = normalizeSearch([
+        resa.numero_commande,
+        resa.client_nom,
+        resa.client_email,
+        resa.commercial_nom,
+        resa.commercial_prenom,
+        resa.panneau_nom,
+        resa.face_orientation,
+        resa.panneau_adresse,
+        resa.statut
+      ].join(' '));
+
+      return words.every(
+        word => searchable.includes(word)
+      );
+
+    });
+
+  }, [
+    reservations,
+    searchTerm,
+    statutFilter,
+    filterMode,
+    agentFilter,
+    clientFilter
+  ]);
+
   const stats = {
     total: reservations.length,
     enAttente: reservations.filter((r) => r.statut === 'En attente').length,
@@ -247,7 +396,7 @@ function ReservationsContent({ onClose, inline }: ContentProps) {
   return (
     <>
       {/* HEADER */}
-      <div className="bg-gradient-to-r from-[#00539B] to-[#0077cc] px-3 sm:px-4 md:px-6 py-2.5 sm:py-3 md:py-3.5 flex items-center justify-between flex-shrink-0">
+      <div className={inline ? "hidden" : "bg-gradient-to-r from-[#00539B] to-[#0077cc] px-3 sm:px-4 md:px-6 py-2.5 sm:py-3 md:py-3.5 flex items-center justify-between flex-shrink-0"}>
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <div className="w-8 h-8 sm:w-9 sm:h-9 md:w-10 md:h-10 bg-white/20 rounded-lg sm:rounded-xl flex items-center justify-center flex-shrink-0">
             <Calendar className="w-4 h-4 sm:w-4.5 sm:h-4.5 md:w-5 md:h-5 text-white" />
@@ -277,8 +426,8 @@ function ReservationsContent({ onClose, inline }: ContentProps) {
         <button
           onClick={() => setActiveTab('toutes')}
           className={`
-            flex-1 flex items-center justify-center gap-1.5 sm:gap-2 px-2 sm:px-4 py-2.5 sm:py-3
-            text-[11px] sm:text-xs md:text-sm font-bold transition relative
+            flex-1 flex items-center justify-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-1.5
+            text-[11px] sm:text-xs font-bold transition relative
             ${
               activeTab === 'toutes'
                 ? 'text-blue-700 bg-blue-50'
@@ -287,7 +436,7 @@ function ReservationsContent({ onClose, inline }: ContentProps) {
           `}
         >
           <Calendar className="w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0" />
-          <span className="truncate">Toutes les réservations</span>
+          <span className="truncate">Réservations</span>
           {reservations.length > 0 && activeTab === 'toutes' && (
             <span className="hidden sm:inline-block ml-1 px-1.5 py-0.5 bg-blue-600 text-white rounded-full text-[9px] font-bold">
               {reservations.length}
@@ -300,8 +449,8 @@ function ReservationsContent({ onClose, inline }: ContentProps) {
         <button
           onClick={() => setActiveTab('desaffichage')}
           className={`
-            flex-1 flex items-center justify-center gap-1.5 sm:gap-2 px-2 sm:px-4 py-2.5 sm:py-3
-            text-[11px] sm:text-xs md:text-sm font-bold transition relative
+            flex-1 flex items-center justify-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-1.5
+            text-[11px] sm:text-xs font-bold transition relative
             ${
               activeTab === 'desaffichage'
                 ? 'text-orange-700 bg-orange-50'
@@ -321,126 +470,282 @@ function ReservationsContent({ onClose, inline }: ContentProps) {
       {activeTab === 'toutes' && (
         <>
           {/* STATS */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-2 px-2 sm:px-3 md:px-4 py-2 sm:py-3 bg-gray-50 border-b border-gray-200 flex-shrink-0">
-            {[
-              {
-                icon: Calendar,
-                value: stats.total,
-                label: 'Total',
-                color: 'text-gray-700',
-                bg: 'bg-gray-100',
-              },
-              {
-                icon: Clock,
-                value: stats.enAttente,
-                label: 'En attente',
-                color: 'text-amber-700',
-                bg: 'bg-amber-100',
-              },
-              {
-                icon: CheckCircle,
-                value: stats.actives,
-                label: 'Actives',
-                color: 'text-blue-700',
-                bg: 'bg-blue-100',
-              },
-              {
-                icon: XCircle,
-                value: stats.expirees,
-                label: 'Expirées',
-                color: 'text-red-700',
-                bg: 'bg-red-100',
-              },
-            ].map((s, i) => {
-              const Icon = s.icon;
-              return (
-                <div
-                  key={i}
-                  className="flex items-center gap-1.5 sm:gap-2 bg-white rounded-lg px-2 sm:px-3 py-1.5 sm:py-2 border border-gray-200 min-w-0"
+          
+
+          
+
+          
+
+          {/* GDP_RESERVATIONS_COMPACT_V3 */}
+
+          <div className="bg-white border-b border-gray-200 px-2 sm:px-3 py-1.5 shrink-0">
+
+            <div className="flex flex-wrap items-center gap-1 sm:gap-1.5">
+
+              {/* TOUTES */}
+
+              <button
+                type="button"
+                aria-pressed={filterMode === 'toutes'}
+                onClick={() => {
+                  setFilterMode('toutes');
+                  setAgentFilter('TOUS');
+                  setClientFilter('TOUS');
+                  setStatutFilter('TOUS');
+                }}
+                className={
+                  'h-8 px-2 sm:px-3 rounded-md text-[11px] sm:text-xs font-bold transition ' +
+                  (filterMode === 'toutes'
+                    ? 'bg-blue-600 text-white'
+                    : 'bg-gray-100 text-gray-700 hover:bg-blue-50')
+                }
+              >
+                Toutes
+              </button>
+
+              {/* SELECTION DIRECTE AGENT */}
+
+              <div className="relative min-w-0">
+
+                <select
+                  aria-label="Filtrer par agent"
+                  title="Filtrer par agent"
+                  value={filterMode === 'agent' ? agentFilter : ''}
+                  onChange={e => {
+                    setFilterMode('agent');
+                    setAgentFilter(e.target.value);
+                    setClientFilter('TOUS');
+                    setStatutFilter('TOUS');
+                  }}
+                  className={
+                    'h-8 max-w-[145px] sm:max-w-[210px] rounded-md px-2 border text-[11px] sm:text-xs font-semibold cursor-pointer outline-none ' +
+                    (filterMode === 'agent'
+                      ? 'bg-blue-50 border-blue-400 text-blue-700'
+                      : 'bg-gray-50 border-gray-200 text-gray-700')
+                  }
                 >
-                  <div
-                    className={`w-6 h-6 sm:w-7 sm:h-7 rounded-md ${s.bg} flex items-center justify-center flex-shrink-0`}
-                  >
-                    <Icon
-                      className={`w-3 h-3 sm:w-3.5 sm:h-3.5 ${s.color}`}
-                    />
-                  </div>
-                  <div className="min-w-0">
-                    <p
-                      className={`text-sm sm:text-base font-bold ${s.color} leading-none`}
-                    >
-                      {s.value}
-                    </p>
-                    <p className="text-[8px] sm:text-[9px] text-gray-500 truncate">
-                      {s.label}
-                    </p>
-                  </div>
-                </div>
-              );
-            })}
+
+                  <option value="" disabled>
+                    Par agent
+                  </option>
+
+                  <option value="TOUS">
+                    Tous les agents
+                  </option>
+
+                  {agents.map(([id, name]) => (
+
+                    <option key={id} value={id}>
+                      {name}
+                    </option>
+
+                  ))}
+
+                </select>
+
+              </div>
+
+              {/* SELECTION DIRECTE CLIENT */}
+
+              <div className="relative min-w-0">
+
+                <select
+                  aria-label="Filtrer par client"
+                  title="Filtrer par client"
+                  value={filterMode === 'client' ? clientFilter : ''}
+                  onChange={e => {
+                    setFilterMode('client');
+                    setClientFilter(e.target.value);
+                    setAgentFilter('TOUS');
+                    setStatutFilter('TOUS');
+                  }}
+                  className={
+                    'h-8 max-w-[145px] sm:max-w-[210px] rounded-md px-2 border text-[11px] sm:text-xs font-semibold cursor-pointer outline-none ' +
+                    (filterMode === 'client'
+                      ? 'bg-blue-50 border-blue-400 text-blue-700'
+                      : 'bg-gray-50 border-gray-200 text-gray-700')
+                  }
+                >
+
+                  <option value="" disabled>
+                    Par client
+                  </option>
+
+                  <option value="TOUS">
+                    Tous les clients
+                  </option>
+
+                  {clients.map(([id, name]) => (
+
+                    <option key={id} value={id}>
+                      {name}
+                    </option>
+
+                  ))}
+
+                </select>
+
+              </div>
+
+              {/* RECHERCHE COMPACTE */}
+
+              <div className="relative flex-1 min-w-0 sm:min-w-[100px] max-w-[210px]">
+
+                <Search
+                  className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400 pointer-events-none"
+                />
+
+                <input
+                  type="search"
+                  value={searchTerm}
+                  onChange={e => setSearchTerm(e.target.value)}
+                  placeholder="Rechercher..."
+                  aria-label="Rechercher une reservation"
+                  className="w-full h-8 pl-7 pr-2 rounded-md border border-gray-200 bg-gray-50 text-[11px] sm:text-xs outline-none focus:border-blue-500"
+                />
+
+              </div>
+
+              {/* NOMBRE DE RESULTATS */}
+
+              <span className="text-[10px] sm:text-xs text-gray-500 whitespace-nowrap tabular-nums">
+
+                {filteredReservations.length}
+                {' / '}
+                {reservations.length}
+
+              </span>
+
+              {/* COLONNES */}
+
+              <button
+                type="button"
+                title="Affichage en colonnes"
+                aria-label="Affichage en colonnes"
+                aria-pressed={viewMode === 'grid'}
+                onClick={() => setViewMode('grid')}
+                className={
+                  'h-8 w-8 flex items-center justify-center rounded-md transition ' +
+                  (viewMode === 'grid'
+                    ? 'bg-blue-600 text-white'
+                    : 'bg-gray-100 text-gray-600')
+                }
+              >
+
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  aria-hidden="true"
+                >
+                  <rect x="3" y="3" width="7" height="7" rx="1" />
+                  <rect x="14" y="3" width="7" height="7" rx="1" />
+                  <rect x="3" y="14" width="7" height="7" rx="1" />
+                  <rect x="14" y="14" width="7" height="7" rx="1" />
+                </svg>
+
+              </button>
+
+              {/* LIGNES */}
+
+              <button
+                type="button"
+                title="Affichage en lignes"
+                aria-label="Affichage en lignes"
+                aria-pressed={viewMode === 'list'}
+                onClick={() => setViewMode('list')}
+                className={
+                  'h-8 w-8 flex items-center justify-center rounded-md transition ' +
+                  (viewMode === 'list'
+                    ? 'bg-blue-600 text-white'
+                    : 'bg-gray-100 text-gray-600')
+                }
+              >
+
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="M8 6h13 M8 12h13 M8 18h13" />
+                  <path d="M3 6h1 M3 12h1 M3 18h1" />
+                </svg>
+
+              </button>
+
+              {/* REINITIALISATION */}
+
+              <button
+                type="button"
+                title="Reinitialiser les filtres"
+                aria-label="Reinitialiser les filtres"
+                onClick={() => {
+                  setFilterMode('toutes');
+                  setAgentFilter('TOUS');
+                  setClientFilter('TOUS');
+                  setStatutFilter('TOUS');
+                  setSearchTerm('');
+                }}
+                className="h-8 w-8 flex items-center justify-center bg-gray-100 text-gray-600 hover:bg-gray-200 rounded-md"
+              >
+
+                <X className="w-4 h-4" />
+
+              </button>
+
+              {/* ACTUALISATION */}
+
+              <button
+                type="button"
+                title="Actualiser"
+                aria-label="Actualiser"
+                disabled={loading}
+                onClick={fetchReservations}
+                className="h-8 w-8 flex items-center justify-center bg-gray-100 text-gray-600 hover:bg-blue-50 rounded-md disabled:opacity-50"
+              >
+
+                <RefreshCw
+                  className={
+                    'w-3.5 h-3.5 ' +
+                    (loading ? 'animate-spin' : '')
+                  }
+                />
+
+              </button>
+
+            </div>
+
+            {loadError && (
+
+              <p className="mt-1 text-[11px] text-red-600">
+                {loadError}
+              </p>
+
+            )}
+
           </div>
+
+
+
 
           {/* FILTRES */}
           <div className="px-2 sm:px-3 md:px-4 py-2 sm:py-3 border-b border-gray-200 flex-shrink-0">
-            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-              <div className="relative flex-1 min-w-[140px] sm:min-w-[180px]">
-                <Search className="absolute left-2 sm:left-2.5 top-1/2 -translate-y-1/2 w-3 h-3 sm:w-3.5 sm:h-3.5 text-gray-400" />
-                <input
-                  type="text"
-                  placeholder="Rechercher..."
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  className="w-full pl-7 sm:pl-8 pr-2 sm:pr-3 py-1.5 bg-gray-50 border border-gray-200 rounded-lg text-xs sm:text-sm focus:ring-2 focus:ring-blue-500 outline-none"
-                />
-              </div>
-
-              <div className="flex gap-1 flex-wrap w-full sm:w-auto">
-                {[
-                  { value: 'TOUS', label: 'Tous' },
-                  { value: 'En attente', label: 'En attente' },
-                  { value: 'ACTIVE', label: 'Actives' },
-                  { value: 'Confirmée', label: 'Confirmées' },
-                  { value: 'Diffusée', label: 'Diffusées' },
-                  { value: 'Expirée', label: 'Expirées' },
-                  { value: 'Annulée', label: 'Annulées' },
-                ].map((f) => (
-                  <button
-                    key={f.value}
-                    onClick={() => setStatutFilter(f.value)}
-                    className={`
-                      px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg text-[10px] sm:text-xs font-bold transition whitespace-nowrap
-                      ${
-                        statutFilter === f.value
-                          ? 'bg-blue-600 text-white'
-                          : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                      }
-                    `}
-                  >
-                    {f.label}
-                  </button>
-                ))}
-              </div>
-
-              <button
-                onClick={fetchReservations}
-                disabled={loading}
-                className="p-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition flex-shrink-0"
-                title="Actualiser"
-              >
-                <RefreshCw
-                  className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${
-                    loading ? 'animate-spin' : ''
-                  }`}
-                />
-              </button>
-            </div>
+            
           </div>
 
           {/* LISTE */}
           <div
             className={`${
               inline ? '' : 'flex-1 overflow-y-auto'
-            } p-2 sm:p-3 md:p-4`}
+            } p-1.5 sm:p-2`}
           >
             {loading ? (
               <div className="flex flex-col items-center justify-center py-12">
@@ -449,7 +754,7 @@ function ReservationsContent({ onClose, inline }: ContentProps) {
                   Chargement des réservations...
                 </p>
               </div>
-            ) : reservations.length === 0 ? (
+            ) : filteredReservations.length === 0 ? (
               <div className="text-center py-12">
                 <Calendar className="w-14 h-14 text-gray-300 mx-auto mb-3" />
                 <p className="text-gray-500 font-bold text-sm">
@@ -462,103 +767,77 @@ function ReservationsContent({ onClose, inline }: ContentProps) {
                 </p>
               </div>
             ) : (
-              <div className="space-y-2">
-                {reservations.map((resa) => {
+              <div className={
+                viewMode === 'grid'
+                  ? 'grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-2 sm:gap-3 items-stretch'
+                  : 'grid grid-cols-1 gap-2'
+              }>
+                {filteredReservations.map((resa) => {
                   const peutProlonger = canProlonger(resa);
                   const peutModifier = canModifier(resa);
 
                   return (
                     <div
                       key={resa.id_ligne}
-                      className="border-2 border-gray-200 rounded-xl p-2 sm:p-3 hover:shadow-md hover:border-blue-300 transition bg-white"
+                      className="border border-gray-200 rounded-xl p-2 sm:p-3 hover:shadow-md hover:border-blue-300 transition bg-white min-w-0 h-full"
                     >
-                      <div className="flex flex-wrap items-start gap-2 sm:gap-3">
-                        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 sm:flex-initial sm:min-w-[140px]">
-                          <div className="w-8 h-8 sm:w-9 sm:h-9 bg-gradient-to-br from-blue-500 to-blue-700 rounded-lg flex items-center justify-center flex-shrink-0">
-                            <Calendar className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-white" />
-                          </div>
-                          <div className="min-w-0">
-                            <p className="font-bold text-xs sm:text-sm text-gray-800 truncate">
-                              {resa.numero_commande}
-                            </p>
-                            <div className="mt-0.5">
-                              {getStatutBadge(resa.statut)}
-                            </div>
-                          </div>
-                        </div>
+                      <div className={
+                        viewMode === 'grid'
+                          ? 'grid grid-cols-2 gap-2 sm:gap-3 h-full content-start min-w-0'
+                          : 'grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2 items-center min-w-0'
+                      }>
+                        <div className="min-w-0">
+        <p className="font-bold text-xs sm:text-sm text-gray-800 break-words">
+            {resa.client_nom || 'Client'}
+        </p>
+    </div>
 
-                        <div className="flex items-center gap-1.5 min-w-0 flex-1 sm:flex-initial sm:min-w-[160px]">
-                          <Building2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-gray-400 flex-shrink-0" />
-                          <div className="min-w-0">
-                            <p className="text-[11px] sm:text-xs font-semibold text-gray-800 truncate">
-                              {resa.client_nom || 'Client'}
-                            </p>
-                            <p className="text-[9px] sm:text-[10px] text-gray-400 truncate">
-                              {resa.client_email}
-                            </p>
-                          </div>
-                        </div>
+    <div className="min-w-0">
+        <p className="text-[11px] sm:text-xs font-bold text-blue-700 break-words leading-tight"
+           title={[resa.commercial_prenom, resa.commercial_nom].filter(Boolean).join(' ')}
+        >
+            {[resa.commercial_prenom, resa.commercial_nom]
+                .filter(Boolean)
+                .join(' ') || 'Agent non renseigne'}
+        </p>
+    </div>
 
-                        <div className="flex items-center gap-1.5 min-w-0 flex-1 sm:flex-initial sm:min-w-[180px]">
+                        
+
+                        <div className="flex items-center gap-1.5 min-w-0">
                           <MapPin className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-gray-400 flex-shrink-0" />
                           <div className="min-w-0">
-                            <p className="text-[11px] sm:text-xs font-semibold text-gray-800 truncate">
-                              {resa.panneau_nom} - {resa.face_orientation}
-                            </p>
-                            <p className="text-[9px] sm:text-[10px] text-gray-400 truncate">
-                              {resa.panneau_adresse}
-                            </p>
+                            <p className="text-[11px] sm:text-xs font-semibold text-gray-800 break-words">
+{gdpReservationPanelName(resa.panneau_nom, resa.face_orientation)}
+</p>
+                            <p className="text-[9px] sm:text-[10px] text-gray-400 break-words">
+{gdpReservationTroncon(resa.panneau_adresse)}
+</p>
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-1.5 min-w-0 flex-1 sm:flex-initial sm:min-w-[130px]">
-                          <User className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-gray-400 flex-shrink-0" />
-                          <div className="min-w-0">
-                            <p className="text-[11px] sm:text-xs font-semibold text-gray-700 truncate">
-                              {resa.commercial_prenom} {resa.commercial_nom}
-                            </p>
-                          </div>
-                        </div>
+                        
 
-                        <div className="flex items-center gap-1.5 min-w-0 flex-1 sm:flex-initial sm:min-w-[180px]">
+                        <div className="flex items-center gap-1.5 min-w-0">
                           <Clock className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-gray-400 flex-shrink-0" />
                           <div className="min-w-0">
-                            <p className="text-[11px] sm:text-xs text-gray-700 truncate">
+                            <p className="text-[11px] sm:text-xs text-gray-700 break-words">
                               {formatDate(resa.date_debut_campagne)} →{' '}
                               {formatDate(resa.date_fin_campagne)}
                             </p>
-                            {resa.date_expiration && (
-                              <p className="text-[9px] sm:text-[10px] text-amber-600 font-semibold truncate">
-                                ⏰ {formatDateTime(resa.date_expiration)}
-                              </p>
-                            )}
+                            
                           </div>
                         </div>
 
-                        <div className="min-w-0 flex-1 sm:flex-initial sm:min-w-[100px] sm:text-right">
-                          <p className="text-[11px] sm:text-xs font-bold text-blue-600 truncate">
-                            {Number(resa.prix_vente_net || 0).toLocaleString()}{' '}
-                            FC
-                          </p>
-                          <p
-                            className={`text-[9px] sm:text-[10px] ${
-                              resa.jours_restants > 0
-                                ? resa.jours_restants > 14
-                                  ? 'text-emerald-600 font-semibold'
-                                  : 'text-amber-600 font-semibold'
-                                : 'text-red-500 font-semibold'
-                            }`}
-                          >
-                            {resa.jours_restants > 0
-                              ? `${resa.jours_restants}j restants`
-                              : 'Échue'}
-                          </p>
-                        </div>
+                        
 
-                        <div className="flex items-center gap-1 w-full sm:w-auto justify-end">
+                        <div className="col-span-full flex items-center flex-wrap gap-2 justify-end pt-2 border-t border-gray-100">
                           <button
                             className="p-1.5 bg-blue-50 hover:bg-blue-100 text-blue-600 rounded-lg transition"
-                            title="Voir détails"
+                            type="button"
+                            onClick={() => setDetailReservation(resa)}
+                            title="Voir details"
+                            aria-label="Voir details"
                           >
                             <Eye className="w-3.5 h-3.5" />
                           </button>
@@ -608,7 +887,82 @@ function ReservationsContent({ onClose, inline }: ContentProps) {
                           >
                             <Edit className="w-3.5 h-3.5" />
                           </button>
-                        </div>
+                        
+
+    {!String(resa.photoCampagneUrl || '').trim() && (
+
+      <button
+        type="button"
+        title="Supprimer la reservation"
+        aria-label="Supprimer la reservation"
+        className="p-1.5 sm:p-2 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 disabled:opacity-50"
+        onClick={async event => {
+
+          const button = event.currentTarget;
+
+          if (button.disabled) return;
+
+          if (!window.confirm(
+            'Supprimer definitivement cette reservation sans photo ?'
+          )) return;
+
+          button.disabled = true;
+
+          try {
+
+            const response = await fetch(
+              '/api/commercials/reservations-manage?id_reservation=' +
+              encodeURIComponent(String(resa.id_reservation)),
+              {
+                method: 'DELETE',
+                credentials: 'include'
+              }
+            );
+
+            const data = await response.json();
+
+            if (!response.ok || !data.success) {
+
+              throw new Error(
+                data.error || 'Suppression impossible'
+              );
+            }
+
+            await fetchReservations();
+
+          } catch (error: any) {
+
+            window.alert(
+              error.message || 'Erreur de suppression'
+            );
+
+          } finally {
+
+            button.disabled = false;
+          }
+
+        }}
+      >
+
+        <svg
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M3 6h18 M8 6V4h8v2 M19 6l-1 14H6L5 6 M10 10v6 M14 10v6" />
+        </svg>
+
+      </button>
+
+    )}
+
+</div>
                       </div>
                     </div>
                   );
@@ -670,7 +1024,7 @@ function ReservationsContent({ onClose, inline }: ContentProps) {
       <div className="px-3 sm:px-4 md:px-6 py-2 sm:py-3 bg-gray-50 border-t border-gray-200 flex items-center justify-between flex-shrink-0">
         <div className="text-[10px] sm:text-xs text-gray-500">
           {activeTab === 'toutes'
-            ? `${reservations.length} réservation(s)`
+            ? `${filteredReservations.length} ligne(s) de reservation`
             : 'Bientôt disponible'}
         </div>
         {!inline && (
@@ -682,6 +1036,111 @@ function ReservationsContent({ onClose, inline }: ContentProps) {
           </button>
         )}
       </div>
+
+      
+
+      {detailReservation && (
+
+        <div
+          role="presentation"
+          className="fixed inset-0 z-[10000] bg-black/60 flex items-center justify-center p-3"
+          onClick={() => setDetailReservation(null)}
+        >
+
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-label="Details de la reservation"
+            onClick={e => e.stopPropagation()}
+            className="bg-white rounded-xl shadow-2xl w-full max-w-xl max-h-[90dvh] overflow-y-auto"
+          >
+
+            <div className="flex items-center justify-between p-3 sm:p-4 border-b">
+
+              <div className="min-w-0">
+
+                
+
+                <p className="text-xs text-gray-500 break-words">
+                  {detailReservation.client_nom}
+                </p>
+
+              </div>
+
+              <button
+                type="button"
+                aria-label="Fermer"
+                onClick={() => setDetailReservation(null)}
+                className="p-2 rounded-lg hover:bg-gray-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+
+            </div>
+
+            <div className="p-3 sm:p-4 grid grid-cols-1 sm:grid-cols-2 gap-2">
+
+              {[
+                ['Client', detailReservation.client_nom],
+                ['Agent', [
+                  detailReservation.commercial_prenom,
+                  detailReservation.commercial_nom
+                ].filter(Boolean).join(' ')],
+                ['Panneau', gdpReservationPanelName(
+        detailReservation.panneau_nom,
+        detailReservation.face_orientation
+    )],
+                ['Debut', formatDate(
+                  detailReservation.ligne_date_debut ||
+                  detailReservation.date_debut_campagne
+                )],
+                ['Fin', formatDate(
+                  detailReservation.ligne_date_fin ||
+                  detailReservation.date_fin_campagne
+                )],
+                ['Statut', detailReservation.statut],
+                
+                ['Tron\u00e7on', gdpReservationTroncon(detailReservation.panneau_adresse)],
+                ['Notes', detailReservation.notes]
+              ].map(([label, value]) => (
+
+                <div
+                  key={label}
+                  className="rounded-lg bg-gray-50 border border-gray-100 p-3 min-w-0"
+                >
+
+                  <p className="text-[10px] font-semibold text-gray-500 uppercase">
+                    {label}
+                  </p>
+
+                  <p className="text-sm font-semibold text-gray-800 break-words">
+                    {value || '-'}
+                  </p>
+
+                </div>
+
+              ))}
+
+            </div>
+
+            <div className="p-3 border-t flex justify-end">
+
+              <button
+                type="button"
+                onClick={() => setDetailReservation(null)}
+                className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-semibold"
+              >
+                Fermer
+              </button>
+
+            </div>
+
+          </section>
+
+        </div>
+
+      )}
+
 
       {/* Modals internes */}
       <ProlongationModal
@@ -738,3 +1197,64 @@ export function ReservationsManagementModal({
     </div>
   );
 }
+// GDP_RESERVATIONS_HIDE_MONEY_V2
+
+
+
+// GDP_RESERVATIONS_PANEL_SENS_TRONCON_V5
+
+function gdpReservationPanelName(
+    name: unknown,
+    orientation: unknown
+): string {
+
+    const panneau = String(name ?? '').trim()
+        || 'Panneau non renseign\u00e9';
+
+    const sens = String(orientation ?? '').trim();
+
+    if (!sens || /^(N\/A|NULL|UNDEFINED)$/i.test(sens)) {
+        return panneau;
+    }
+
+    return panneau + ' (' + sens + ')';
+}
+
+function gdpReservationTroncon(
+    address: unknown
+): string {
+
+    const parts = String(address ?? '')
+        .split('/')
+        .map(part => part.trim())
+        .filter(Boolean);
+
+    const troncon = parts.find(
+        part => /^tron[c\u00e7]on\b/i.test(part)
+    ) || '';
+
+    if (troncon) {
+        return troncon;
+    }
+
+    const first = parts[0] || '';
+
+    if (
+        !first ||
+        /^(commune|ville|province|pays|adresse|kinshasa|r\u00e9publique|rdc)\b/i.test(first)
+    ) {
+        return '';
+    }
+
+    if (parts.length < 2) {
+        return '';
+    }
+
+    return 'Tron\u00e7on ' + first;
+}
+
+
+
+// GDP_RESERVATIONS_HIDE_CMD_EMAIL_V6
+
+// GDP_RESERVATIONS_CLIENT_AGENT_BLUE_V7

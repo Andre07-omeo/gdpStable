@@ -1,6 +1,7 @@
+import { withGdpAudit } from "@/lib/gdpAudit";
 import { NextResponse } from 'next/server';
 import pool from '@/lib/db';        // ✅ Correct
-export async function GET() {
+ async function gdpAuditInternal_GET() {
   try {
     const [rows] = await pool.query(
       `SELECT id_client, raison_sociale, telephone, email_facturation, ville
@@ -13,3 +14,5 @@ export async function GET() {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 }
+
+export const GET = withGdpAudit(gdpAuditInternal_GET);

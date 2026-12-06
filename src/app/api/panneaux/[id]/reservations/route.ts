@@ -1,9 +1,12 @@
+
+import { getGdpSharedPool } from '@/lib/gdpSharedPool';
+import { withGdpAudit } from "@/lib/gdpAudit";
 // src/app/api/commercials/panneaux/[id]/reservations/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import mysql from 'mysql2/promise';
 export const dynamic = 'force-dynamic';
 
-const pool = mysql.createPool({
+const pool = getGdpSharedPool({
   host: process.env.MYSQL_HOST || 'localhost',
   user: process.env.MYSQL_USER || 'root',
   password: process.env.MYSQL_PASSWORD || '',
@@ -13,10 +16,12 @@ const pool = mysql.createPool({
   queueLimit: 0
 });
 
-export async function GET(
+ async function gdpAuditInternal_GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params: routeParamsPromise }: { params: Promise<{ id: string }> }
 ) {
+  const params = await routeParamsPromise;
+
   try {
     const panneauId = parseInt(params.id);
     console.log(`🔍 Récupération des réservations du panneau ID: ${panneauId}`);
@@ -93,3 +98,5 @@ export async function GET(
     );
   }
 }
+
+export const GET = withGdpAudit(gdpAuditInternal_GET);

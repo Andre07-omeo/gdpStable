@@ -1,10 +1,13 @@
+
+import { getGdpSharedPool } from '@/lib/gdpSharedPool';
+import { withGdpAudit } from "@/lib/gdpAudit";
 // src/app/api/panneaux/[id]/route.ts
 
 import { NextRequest, NextResponse } from 'next/server';
 import mysql from 'mysql2/promise';
 export const dynamic = 'force-dynamic';
 
-const pool = mysql.createPool({
+const pool = getGdpSharedPool({
   host: process.env.MYSQL_HOST || 'localhost',
   user: process.env.MYSQL_USER || 'root',
   password: process.env.MYSQL_PASSWORD || '',
@@ -16,10 +19,12 @@ const pool = mysql.createPool({
 
 // ================= GET : récupérer un panneau avec ses faces =================
 // ================= GET : récupérer un panneau avec ses faces =================
-export async function GET(
+ async function gdpAuditInternal_GET(
   _request: NextRequest,
-  { params }: { params: { id: string } }
+  { params: routeParamsPromise }: { params: Promise<{ id: string }> }
 ) {
+  const params = await routeParamsPromise;
+
   try {
     const id = parseInt(params.id, 10);
     if (!id || isNaN(id)) {
@@ -113,10 +118,12 @@ export async function GET(
 }
 
 // ================= PUT : mettre à jour un panneau + ses faces =================
-export async function PUT(
+ async function gdpAuditInternal_PUT(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params: routeParamsPromise }: { params: Promise<{ id: string }> }
 ) {
+  const params = await routeParamsPromise;
+
   let connection;
   try {
     const id = parseInt(params.id, 10);
@@ -282,10 +289,12 @@ export async function PUT(
 }
 
 // ================= DELETE : supprimer un panneau =================
-export async function DELETE(
+ async function gdpAuditInternal_DELETE(
   _request: NextRequest,
-  { params }: { params: { id: string } }
+  { params: routeParamsPromise }: { params: Promise<{ id: string }> }
 ) {
+  const params = await routeParamsPromise;
+
   let connection;
   try {
     const id = parseInt(params.id, 10);
@@ -316,3 +325,7 @@ export async function DELETE(
     );
   }
 }
+
+export const GET = withGdpAudit(gdpAuditInternal_GET);
+export const PUT = withGdpAudit(gdpAuditInternal_PUT);
+export const DELETE = withGdpAudit(gdpAuditInternal_DELETE);

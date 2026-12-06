@@ -1,10 +1,11 @@
+import { withGdpAudit } from "@/lib/gdpAudit";
 // src/app/api/auth/reset-password/route.ts
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { query } from '@/lib/db';
 
-export async function POST(req: Request) {
+ async function gdpAuditInternal_POST(req: Request) {
   try {
     const { token, password } = await req.json();
 
@@ -68,3 +69,5 @@ export async function POST(req: Request) {
     );
   }
 }
+
+export const POST = withGdpAudit(gdpAuditInternal_POST);

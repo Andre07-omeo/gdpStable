@@ -6,6 +6,7 @@ import { NextRequest } from 'next/server';
 import { cookies } from 'next/headers';
 import jwt from 'jsonwebtoken';
 import { prisma } from './db';
+import { getJwtSecret } from './jwt-secret';
 
 // ============================================
 // TYPES
@@ -23,11 +24,10 @@ export interface TokenPayload {
 
 export function verifyToken(token: string): TokenPayload | null {
   if (!token) return null;
+  const secret = getJwtSecret();
+  if (!secret) return null;
   try {
-    return jwt.verify(
-      token,
-      process.env.JWT_SECRET || 'default_secret'
-    ) as TokenPayload;
+    return jwt.verify(token, secret) as TokenPayload;
   } catch (error) {
     console.error('Erreur verifyToken:', error);
     return null;
@@ -40,6 +40,9 @@ export function verifyToken(token: string): TokenPayload | null {
 
 export async function verifyAuth(request: NextRequest) {
   try {
+    const secret = getJwtSecret();
+    if (!secret) return null;
+
     const cookieStore = await cookies();
     const token = cookieStore.get('auth_token')?.value;
 
@@ -47,7 +50,7 @@ export async function verifyAuth(request: NextRequest) {
       return null;
     }
 
-    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'default_secret') as {
+    const decoded = jwt.verify(token, secret) as {
       id_user: number;   // ✅ aligné aussi
       email: string;
       profil: string;

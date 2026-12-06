@@ -1,12 +1,15 @@
+import { withGdpAudit } from "@/lib/gdpAudit";
 import { NextRequest, NextResponse } from 'next/server';
 import { PanneauService } from '@/app/dashboard/admin/services/panneauService';
 import { verifyAuth } from '@/lib/auth';
 export const dynamic = 'force-dynamic';
 
-export async function GET(
+ async function gdpAuditInternal_GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params: routeParamsPromise }: { params: Promise<{ id: string }> }
 ) {
+  const params = await routeParamsPromise;
+
   try {
     const auth = await verifyAuth(request);
     if (!auth) {
@@ -28,10 +31,12 @@ export async function GET(
   }
 }
 
-export async function PUT(
+ async function gdpAuditInternal_PUT(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params: routeParamsPromise }: { params: Promise<{ id: string }> }
 ) {
+  const params = await routeParamsPromise;
+
   try {
     const auth = await verifyAuth(request);
     if (!auth) {
@@ -54,10 +59,12 @@ export async function PUT(
   }
 }
 
-export async function DELETE(
+ async function gdpAuditInternal_DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params: routeParamsPromise }: { params: Promise<{ id: string }> }
 ) {
+  const params = await routeParamsPromise;
+
   try {
     const auth = await verifyAuth(request);
     if (!auth) {
@@ -78,3 +85,7 @@ export async function DELETE(
     );
   }
 }
+
+export const GET = withGdpAudit(gdpAuditInternal_GET);
+export const PUT = withGdpAudit(gdpAuditInternal_PUT);
+export const DELETE = withGdpAudit(gdpAuditInternal_DELETE);

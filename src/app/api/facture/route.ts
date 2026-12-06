@@ -1,3 +1,7 @@
+
+import { getGdpSharedPool } from '@/lib/gdpSharedPool';
+import { gdpPrepareBilling, gdpPendingBilling, gdpBillingActor } from '@/lib/gdpFacturationOperation';
+import { withGdpAudit } from "@/lib/gdpAudit";
 ﻿// src/app/api/facture/route.ts
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -5,7 +9,7 @@ import mysql from 'mysql2/promise';
 import jwt from 'jsonwebtoken';
 export const dynamic = 'force-dynamic';
 
-const pool = mysql.createPool({
+const pool = getGdpSharedPool({
   host: process.env.MYSQL_HOST || 'localhost',
   user: process.env.MYSQL_USER || 'root',
   password: process.env.MYSQL_PASSWORD || '',
@@ -24,7 +28,7 @@ function getUserIdFromToken(request: NextRequest): number | null {
     if (!token) return null;
     const decoded = jwt.verify(
       token,
-      process.env.JWT_SECRET || 'votre_secret'
+      process.env.JWT_SECRET!
     ) as any;
     return decoded.userId || decoded.id || null;
   } catch {
@@ -129,7 +133,7 @@ async function generateNumeroFacture(prefix: string = 'PRO'): Promise<string> {
 // ============================================
 // POST - Créer une facture / proformat (MULTI-DEVISE)
 // ============================================
-export async function POST(request: NextRequest) {
+ async function gdpAuditInternal_POST(request: NextRequest) {
   const connection = await pool.getConnection();
 
   try {
@@ -139,7 +143,134 @@ export async function POST(request: NextRequest) {
     console.log('🔑 User ID:', userId);
 
     const body = await request.json();
-    console.log('📥 Données reçues:', body);
+
+    const actor = gdpBillingActor(request);
+
+    if (!actor) {
+      throw new Error('Authentification requise.');
+    }
+
+    const [activeUsers] = await connection.query(
+      'SELECT id_user FROM user WHERE id_user = ? AND actif = 1',
+      [actor]
+    );
+
+    if (!(activeUsers as any[]).length) {
+      throw new Error('Utilisateur inactif.');
+    }
+
+    if (
+      !Array.isArray(body.reservations) ||
+      !body.reservations.length
+    ) {
+      throw new Error('Aucune reservation a facturer.');
+    }
+
+    const ids: number[] = [
+      ...new Set<number>(
+        body.reservations.map(
+          (r: any) => Number(r.id_reservation)
+        )
+      )
+    ].sort((a, b) => a - b);
+
+    if (
+      ids.length !== body.reservations.length ||
+      ids.some(id => !Number.isSafeInteger(id) || id <= 0)
+    ) {
+      throw new Error('Identifiants invalides.');
+    }
+
+    let billingOperation: any = null;
+
+    for (const id of ids) {
+
+      const [locked] = await connection.query(
+        'SELECT id_reservation FROM reservation WHERE id_reservation = ? FOR UPDATE',
+        [id]
+      );
+
+      if (!(locked as any[]).length) {
+        throw new Error('Reservation introuvable.');
+      }
+
+      const pending = await gdpPendingBilling(
+        connection,
+        id,
+        true
+      );
+
+      if (pending) {
+
+        if (
+          ids.length !== 1 ||
+          Number(pending.id_acteur) !== actor
+        ) {
+          throw new Error(
+            'Facturation en attente non accessible.'
+          );
+        }
+
+        billingOperation = pending;
+
+      } else {
+
+        const [existing] = await connection.query(
+          'SELECT id_facture FROM facture_ligne WHERE id_reservation = ? LIMIT 1 FOR UPDATE',
+          [id]
+        );
+
+        if ((existing as any[]).length) {
+          throw new Error(
+            'Facture deja enregistree pour cette operation.'
+          );
+        }
+      }
+    }
+
+    if (billingOperation) {
+
+      const p =
+        typeof billingOperation.payload_json === 'string'
+          ? JSON.parse(billingOperation.payload_json)
+          : billingOperation.payload_json;
+
+      const submitted = body.reservations[0];
+      const ligne = p.lignes[0];
+
+      if (
+        Number(submitted.id_reservation) !== Number(p.id_reservation) ||
+        Number(submitted.prix_saisi) !== Number(p.prix_saisi) ||
+        submitted.devise !== p.devise ||
+        submitted.date_debut !== p.date_debut_campagne ||
+        submitted.date_fin !== p.date_fin_campagne
+      ) {
+
+        throw new Error(
+          'Les donnees de facture ne correspondent pas a l operation en attente.'
+        );
+      }
+
+      body.client_id = p.id_client;
+      body.commercial_id = p.id_commercial;
+      body.client_nom = p.client_nom;
+
+      body.notes =
+        billingOperation.operation_type +
+        ' - ' + p.numero_commande;
+
+      body.reservations = [{
+        ...p,
+        id_face: ligne.id_face,
+        id_panneau: ligne.id_panneau,
+        panneau_nom: ligne.panneau.nom,
+        panneau_adresse: ligne.panneau.adresse,
+        orientation: ligne.orientation,
+        type_face: ligne.type_face,
+        date_debut: p.date_debut_campagne,
+        date_fin: p.date_fin_campagne
+      }];
+    }
 
     const {
       numero_facture: numero_facture_front,
@@ -178,7 +309,8 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const tauxTVA = 0.16;
+    const tauxTVA =
+      billingOperation ? 0.21 : 0.16;
     const totalTTCCDF = Number((totalHTCDF * (1 + tauxTVA)).toFixed(2));
     const totalTTCUSD = Number((totalHTUSD * (1 + tauxTVA)).toFixed(2));
 
@@ -309,7 +441,7 @@ export async function POST(request: NextRequest) {
         updated_at
       ) VALUES (
         ?, ?, ?, NOW(), CURDATE(), DATE_ADD(CURDATE(), INTERVAL 30 DAY),
-        ?, ?, 'comptant', 1,
+        ?, ?, ?, 1,
         ?, ?, ?,
         ?, ?, ?, ?,
         ?,
@@ -322,6 +454,7 @@ export async function POST(request: NextRequest) {
         id_commercial,
         typeDocumentFinal,
         statutFinal,
+        billingOperation?.mode_paiement || 'comptant',
         totalHTGlobal,
         totalTTCGlobal,
         devisePrincipale,
@@ -419,6 +552,28 @@ export async function POST(request: NextRequest) {
       console.log("⚠️ id_facture absent dans reservation, ignoré");
     }
 
+    if (billingOperation) {
+
+      const [consumed] = await connection.query(
+        `UPDATE gdp_facturation_operation
+          SET id_facture = ?
+          WHERE id_reservation = ?
+            AND id_acteur = ?
+            AND id_facture IS NULL`,
+        [
+          idFacture,
+          billingOperation.id_reservation,
+          actor
+        ]
+      );
+
+      if ((consumed as any).affectedRows !== 1) {
+        throw new Error(
+          'Operation de facturation deja consommee.'
+        );
+      }
+    }
+
     await connection.commit();
     connection.release();
 
@@ -460,7 +615,7 @@ export async function POST(request: NextRequest) {
 // ============================================
 // GET - Récupérer une facture / proformat
 // ============================================
-export async function GET(request: NextRequest) {
+ async function gdpAuditInternal_GET(request: NextRequest) {
   const connection = await pool.getConnection();
 
   try {
@@ -565,7 +720,7 @@ export async function GET(request: NextRequest) {
 // ============================================
 // PUT - Mettre à jour une facture
 // ============================================
-export async function PUT(request: NextRequest) {
+ async function gdpAuditInternal_PUT(request: NextRequest) {
   const connection = await pool.getConnection();
   try {
     const userId = getUserIdFromToken(request);
@@ -643,3 +798,7 @@ export async function PUT(request: NextRequest) {
     );
   }
 }
+
+export const POST = withGdpAudit(gdpAuditInternal_POST);
+export const GET = withGdpAudit(gdpAuditInternal_GET);
+export const PUT = withGdpAudit(gdpAuditInternal_PUT);

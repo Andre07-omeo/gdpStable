@@ -1,10 +1,12 @@
 'use client';
+import { gdpFastRead } from '@/lib/gdpFastRead';
+
 
 // src/app/dashboard/superviseur/components/ReservationsManager.tsx
 import { useState, useEffect, useMemo } from 'react';
 import {
   Search, RefreshCw, Calendar, MapPin, Building,
-  User, Image as ImageIcon, ChevronDown, X, Upload, Clock, AlertTriangle,
+  User, Image as ImageIcon, X, Upload, Clock, AlertTriangle,
   RefreshCcw, Compass
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -19,6 +21,7 @@ interface Reservation {
   dateCreation: string;
   date_expiration: string | null;
   photoCampagneUrl: string | null;
+    videoCampagneUrl?: string | null;
   validation_chef_commercial: number | null;
   validation_superviseur: number | null;
   client_nom: string;
@@ -58,10 +61,6 @@ export default function ReservationsManager({ user }: { user: any }) {
 
   // Filtres
   const [searchTerm, setSearchTerm] = useState('');
-  const [selectedPanneauId, setSelectedPanneauId] = useState<number | null>(null);
-  const [showPanneauDropdown, setShowPanneauDropdown] = useState(false);
-  const [statutFilter, setStatutFilter] = useState<string>('tous');
-  const [onlyWithoutPhoto, setOnlyWithoutPhoto] = useState(false);
 
   // Upload photo
   const [photoModal, setPhotoModal] = useState<{ open: boolean; reservation: Reservation | null }>({
@@ -69,13 +68,31 @@ export default function ReservationsManager({ user }: { user: any }) {
     reservation: null,
   });
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+
+    const [uploadingVideo, setUploadingVideo] =
+        useState<number | null>(null);
+
+    const [videoProgressMessage, setVideoProgressMessage] =
+        useState('');
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
 
+    const [dateAffichage, setDateAffichage] =
+        useState('');
+
+    const jourKinshasa = () =>
+        new Date().toLocaleDateString('sv-SE', {
+            timeZone: 'Africa/Kinshasa'
+        });
+
+    const dateOnly = (value: string) =>
+        String(value || '').slice(0, 10);
+
   // ============ CHARGEMENT ============
-  const loadReservations = async () => {
+  const loadReservations = async (silent = false) => {
     try {
-      setLoading(true);
-      const res = await fetch('/api/superviseurs/reservations/all');
+      if (!silent) setLoading(true);
+      const res = await fetch('/api/superviseurs/reservations/all', { cache: 'no-store' });
+      if (!res.ok) throw new Error('Chargement impossible');
       const json = await res.json();
 
       let data: Reservation[] = [];
@@ -91,13 +108,13 @@ export default function ReservationsManager({ user }: { user: any }) {
     } catch (err) {
       console.error('❌ Erreur chargement réservations:', err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   const loadPanneaux = async () => {
     try {
-      const res = await fetch('/api/panneaux');
+      const res = await gdpFastRead('/api/panneaux');
       const json = await res.json();
       if (Array.isArray(json)) {
         setPanneaux(json);
@@ -139,9 +156,6 @@ export default function ReservationsManager({ user }: { user: any }) {
   // ============ FILTRAGE + TRI ============
   const filteredReservations = useMemo(() => {
     const filtered = reservations.filter((r) => {
-      if (selectedPanneauId && r.id_panneau !== selectedPanneauId) return false;
-      if (statutFilter !== 'tous' && r.statut_display !== statutFilter && r.statut !== statutFilter) return false;
-      if (onlyWithoutPhoto && r.photoCampagneUrl) return false;
 
       if (searchTerm.trim()) {
         const term = searchTerm.toLowerCase();
@@ -168,20 +182,90 @@ export default function ReservationsManager({ user }: { user: any }) {
       if (catA !== catB) return catA - catB;
       return new Date(a.dateFin).getTime() - new Date(b.dateFin).getTime();
     });
-  }, [reservations, selectedPanneauId, statutFilter, searchTerm, onlyWithoutPhoto]);
+  }, [reservations, searchTerm]);
 
-  const filteredPanneauxForSearch = useMemo(() => {
-    if (!searchTerm.trim()) return panneaux;
-    const term = searchTerm.toLowerCase();
-    return panneaux.filter(
-      (p) =>
-        p.nom?.toLowerCase().includes(term) ||
-        p.adresse?.toLowerCase().includes(term)
-    );
-  }, [panneaux, searchTerm]);
+  // GDP_SUPERVISEUR_CLIENTS_V1
+
+    const groupedReservations = useMemo(() => {
+
+        const groups = new Map<
+            string,
+            {
+                key: string;
+                name: string;
+                reservations: Reservation[];
+            }
+        >();
+
+        for (const reservation of filteredReservations) {
+
+            const name =
+                reservation.client_nom?.trim() ||
+                'Client non spécifié';
+
+            // GDP_GROUP_CLIENTS_V2
+
+            const normalizedName = name
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .toLocaleUpperCase('fr')
+                .replace(/\s+/g, ' ')
+                .trim();
+
+            const key = reservation.client_nom?.trim()
+                ? 'name-' + normalizedName
+                : 'client-' + (
+                    reservation.id_client ||
+                    reservation.id_reservation
+                );
+
+            if (!groups.has(key)) {
+
+                groups.set(key, {
+                    key,
+                    name,
+                    reservations: []
+                });
+            }
+
+            groups.get(key)!.reservations.push(reservation);
+        }
+
+        return Array.from(groups.values()).sort(
+            (a, b) => a.name.localeCompare(
+                b.name,
+                'fr',
+                {
+                    sensitivity: 'base',
+                    numeric: true
+                }
+            )
+        );
+
+    }, [filteredReservations]);
+
+    
 
   // ============ UPLOAD PHOTO ============
   const handlePhotoUpload = async (reservation: Reservation, file: File) => {
+
+        if (
+            !dateAffichage ||
+            dateAffichage < dateOnly(reservation.dateDebut) ||
+            dateAffichage > jourKinshasa()
+        ) {
+            alert('Veuillez choisir une date affichage valide.');
+            return;
+        }
+
+        if (
+            dateAffichage !== dateOnly(reservation.dateDebut) &&
+            !window.confirm(
+                'Confirmer le changement de date et le report de la fin de campagne ?'
+            )
+        ) {
+            return;
+        }
     try {
       setUploadingPhoto(true);
       const isReplacement = !!reservation.photoCampagneUrl;
@@ -189,6 +273,11 @@ export default function ReservationsManager({ user }: { user: any }) {
       const formData = new FormData();
       formData.append('file', file);
       formData.append('type', 'photo');
+
+        formData.append(
+            'date_affichage',
+            dateAffichage
+        );
       formData.append('reservationId', String(reservation.id_reservation));
 
       const uploadRes = await fetch(
@@ -209,11 +298,60 @@ export default function ReservationsManager({ user }: { user: any }) {
         message += `\n\n⚠️ Les dates ont été décalées de ${uploadJson.retardJours} jour(s) en raison du retard.`;
       }
 
-      alert(message);
+            // GDP_PHOTO_REFRESH_V82
 
-      await loadReservations();
-      setPhotoModal({ open: false, reservation: null });
+      // Fermer immediatement la fenetre d'envoi.
+      setPhotoModal({
+        open: false,
+        reservation: null
+      });
+
       setPhotoPreview(null);
+
+      // Mettre a jour la reservation sans recharger la page.
+      const updated = uploadJson.data;
+
+      if (updated?.photoCampagneUrl) {
+
+        setReservations(previous =>
+          previous.map(r =>
+            r.id_reservation === reservation.id_reservation
+              ? {
+                  ...r,
+                  photoCampagneUrl: updated.photoCampagneUrl,
+
+                  dateDebut:
+                    updated.date_debut_campagne
+                    ? String(updated.date_debut_campagne).slice(0,10)
+                    : r.dateDebut,
+
+                  dateFin:
+                    updated.date_fin_campagne
+                    ? String(updated.date_fin_campagne).slice(0,10)
+                    : r.dateFin,
+
+                  statut: updated.statut || r.statut
+                }
+              : r
+          )
+        );
+      }
+
+      // Confirmation graphique non bloquante.
+      window.dispatchEvent(
+        new CustomEvent('gdp:visual-notification', {
+          detail: {
+            id: 'photo-local-' + Date.now(),
+            type: 'campaign_photo_uploaded',
+            title: 'Photo enregistree',
+            message,
+            lien: null
+          }
+        })
+      );
+
+      // Synchroniser uniquement les donnees du tableau.
+      void loadReservations(true);
     } catch (err) {
       console.error('❌ Erreur upload photo:', err);
       alert('❌ Erreur: ' + (err as Error).message);
@@ -222,7 +360,121 @@ export default function ReservationsManager({ user }: { user: any }) {
     }
   };
 
-  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+  
+
+    const handleVideoUpload = async (
+        reservation: Reservation,
+        file: File
+    ) => {
+
+        if (uploadingVideo !== null) return;
+
+        const allowed = [
+            'video/mp4',
+            'video/webm',
+            'video/quicktime'
+        ];
+
+        if (!allowed.includes(file.type)) {
+
+            alert('Formats acceptes : MP4, WebM et MOV.');
+
+            return;
+        }
+
+        if (
+            file.size === 0 ||
+            file.size > 50 * 1024 * 1024
+        ) {
+
+            alert('La video doit faire entre 1 octet et 50 Mo.');
+
+            return;
+        }
+
+        if (
+            reservation.videoCampagneUrl &&
+            !window.confirm(
+                'Confirmer le remplacement de la video ?'
+            )
+        ) {
+            return;
+        }
+
+        try {
+
+            setUploadingVideo(
+                reservation.id_reservation
+            );
+
+            setVideoProgressMessage(
+                'Envoi de la video...'
+            );
+
+            const formData = new FormData();
+
+            formData.append('file', file);
+            formData.append('type', 'video');
+
+            formData.append(
+                'reservationId',
+                String(reservation.id_reservation)
+            );
+
+            const response = await fetch(
+                '/api/superviseurs/reservations/' +
+                reservation.id_reservation +
+                '/upload',
+                {
+                    method: 'POST',
+                    body: formData,
+                    credentials: 'same-origin'
+                }
+            );
+
+            const result = await response.json();
+
+            if (!response.ok || !result.success) {
+
+                throw new Error(
+                    result.error ||
+                    'Erreur pendant envoi video.'
+                );
+            }
+
+            setReservations(previous =>
+                previous.map(r =>
+                    r.id_reservation ===
+                    reservation.id_reservation
+                        ? {
+                            ...r,
+                            videoCampagneUrl:
+                                result.data.videoCampagneUrl
+                        }
+                        : r
+                )
+            );
+
+            setVideoProgressMessage(
+                'Video enregistree.'
+            );
+
+        } catch (error) {
+
+            alert(
+                error instanceof Error
+                    ? error.message
+                    : 'Erreur video.'
+            );
+
+        } finally {
+
+            setUploadingVideo(null);
+            setVideoProgressMessage('');
+        }
+    };
+
+    const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -236,6 +488,10 @@ export default function ReservationsManager({ user }: { user: any }) {
   };
 
   const openPhotoModal = (reservation: Reservation) => {
+
+        setDateAffichage(
+            dateOnly(reservation.dateDebut)
+        );
     setPhotoPreview(null);
     setPhotoModal({ open: true, reservation });
   };
@@ -275,203 +531,106 @@ export default function ReservationsManager({ user }: { user: any }) {
   }
 
   return (
-    <div className="space-y-4 sm:space-y-6 animate-fadeIn">
+    <div className="space-y-2 sm:space-y-3 animate-fadeIn">
       {/* ============ HEADER ============ */}
-      <div className="flex flex-col sm:flex-row sm:flex-wrap justify-between sm:items-center gap-3 sm:gap-4">
+      <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
-          <h2 className="text-base sm:text-lg md:text-xl lg:text-2xl font-bold text-gray-800 truncate">
-            📅 Gestion des réservations
+          <h2 className="text-xs font-semibold text-gray-700 truncate">
+            📅 Gestion des affichages
           </h2>
-          <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
+          <p className="text-[10px] text-gray-500">
             {filteredReservations.length} réservation(s) affichée(s) sur {stats.total}
           </p>
         </div>
         <button
           onClick={refreshAll}
           disabled={refreshing}
-          className="px-4 sm:px-5 py-2.5 sm:py-3 bg-gray-200 text-gray-700 rounded-xl font-bold hover:bg-gray-300 transition flex items-center justify-center gap-2 disabled:opacity-50 text-sm sm:text-base shrink-0"
+          title="Actualiser" aria-label="Actualiser" className="h-8 w-8 shrink-0 rounded-lg border border-gray-200 bg-white text-gray-600 hover:bg-gray-100 flex items-center justify-center disabled:opacity-50"
         >
           <RefreshCw size={16} className={`sm:w-5 sm:h-5 ${refreshing ? 'animate-spin' : ''}`} />
-          Actualiser
         </button>
       </div>
 
-      {/* ============ STATS ============ */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3 lg:gap-4">
-        <div className="bg-white rounded-xl sm:rounded-2xl shadow-lg border border-blue-100 p-3 sm:p-4 lg:p-5">
-          <p className="text-[9px] sm:text-[10px] lg:text-xs text-gray-500 font-bold uppercase">Total</p>
-          <p className="text-xl sm:text-2xl lg:text-3xl font-bold text-blue-800">{stats.total}</p>
-        </div>
-        <div className="bg-white rounded-xl sm:rounded-2xl shadow-lg border border-amber-100 p-3 sm:p-4 lg:p-5">
-          <p className="text-[9px] sm:text-[10px] lg:text-xs text-gray-500 font-bold uppercase flex items-center gap-1">
-            <AlertTriangle size={9} className="sm:w-3 sm:h-3 text-amber-500" />
-            <span className="truncate">À photographier</span>
-          </p>
-          <p className="text-xl sm:text-2xl lg:text-3xl font-bold text-amber-600">{stats.activesSansPhoto}</p>
-        </div>
-        <div className="bg-white rounded-xl sm:rounded-2xl shadow-lg border border-emerald-100 p-3 sm:p-4 lg:p-5">
-          <p className="text-[9px] sm:text-[10px] lg:text-xs text-gray-500 font-bold uppercase">Avec photo</p>
-          <p className="text-xl sm:text-2xl lg:text-3xl font-bold text-emerald-600">{stats.activesAvecPhoto}</p>
-        </div>
-        <div className="bg-white rounded-xl sm:rounded-2xl shadow-lg border border-gray-100 p-3 sm:p-4 lg:p-5">
-          <p className="text-[9px] sm:text-[10px] lg:text-xs text-gray-500 font-bold uppercase">Expirées</p>
-          <p className="text-xl sm:text-2xl lg:text-3xl font-bold text-gray-600">{stats.expirees}</p>
-        </div>
-      </div>
+      
 
-      {/* ============ FILTRES ============ */}
-      <div className="bg-white rounded-xl sm:rounded-2xl shadow-lg border border-blue-100 p-3 sm:p-4 lg:p-5 space-y-3">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-2 sm:gap-3">
-          {/* Recherche */}
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
-            <input
-              type="text"
-              placeholder="Rechercher..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-9 sm:pl-10 pr-9 sm:pr-10 py-2.5 sm:py-3 border-2 border-gray-200 rounded-xl focus:border-blue-400 focus:ring-4 focus:ring-blue-100 outline-none text-xs sm:text-sm"
+      {/* GDP_SUPERVISEUR_MEDIA_V5 */}
+
+      <div className="w-full min-w-0 rounded-lg border border-blue-100 bg-white p-2">
+
+        <div className="flex flex-col lg:flex-row lg:items-center gap-2">
+
+          <div className="grid grid-cols-3 gap-1.5 w-full lg:w-auto lg:shrink-0">
+
+            <div className="min-w-0 flex items-center justify-center gap-1.5 rounded-md border border-blue-100 bg-blue-50 px-2 py-1.5">
+
+              <strong className="text-sm sm:text-base font-bold text-blue-700">
+                {stats.total}
+              </strong>
+
+              <span className="text-[9px] sm:text-xs text-gray-600">
+                Total
+              </span>
+
+            </div>
+
+            <div className="min-w-0 flex items-center justify-center gap-1.5 rounded-md border border-amber-100 bg-amber-50 px-2 py-1.5">
+
+              <strong className="text-sm sm:text-base font-bold text-amber-600">
+                {stats.activesSansPhoto}
+              </strong>
+
+              <span className="text-[9px] sm:text-xs leading-tight text-gray-600">
+                À photographier
+              </span>
+
+            </div>
+
+            <div className="min-w-0 flex items-center justify-center gap-1.5 rounded-md border border-emerald-100 bg-emerald-50 px-2 py-1.5">
+
+              <strong className="text-sm sm:text-base font-bold text-emerald-600">
+                {stats.activesAvecPhoto}
+              </strong>
+
+              <span className="text-[9px] sm:text-xs text-gray-600">
+                Avec photo
+              </span>
+
+            </div>
+
+          </div>
+
+          <div className="relative flex-1 min-w-0 w-full">
+
+            <Search
+              size={15}
+              className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400"
             />
+
+            <input
+              type="search"
+              placeholder="Rechercher un client, panneau..."
+              value={searchTerm}
+              onChange={e => setSearchTerm(e.target.value)}
+              className="w-full h-9 rounded-md border border-gray-200 bg-gray-50 pl-8 pr-8 text-xs outline-none focus:border-blue-500"
+            />
+
             {searchTerm && (
+
               <button
+                type="button"
                 onClick={() => setSearchTerm('')}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                aria-label="Effacer la recherche"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-500"
               >
                 <X size={14} />
               </button>
+
             )}
+
           </div>
 
-          {/* Filtre panneau */}
-          <div className="relative">
-            <button
-              onClick={() => setShowPanneauDropdown(!showPanneauDropdown)}
-              className="w-full px-3 sm:px-4 py-2.5 sm:py-3 border-2 border-gray-200 rounded-xl focus:border-blue-400 outline-none text-xs sm:text-sm flex items-center justify-between bg-white"
-            >
-              <span className="flex items-center gap-2 truncate">
-                <Building size={14} className="text-gray-400 shrink-0" />
-                <span className="truncate">
-                  {selectedPanneauId
-                    ? panneaux.find((p) => p.id_panneau === selectedPanneauId)?.nom || 'Panneau'
-                    : 'Tous les panneaux'}
-                </span>
-              </span>
-              <ChevronDown size={14} className="text-gray-400 shrink-0" />
-            </button>
-
-            {showPanneauDropdown && (
-              <>
-                <div
-                  className="fixed inset-0 z-40"
-                  onClick={() => setShowPanneauDropdown(false)}
-                />
-                <div className="absolute z-50 mt-2 w-full bg-white rounded-xl shadow-2xl border border-gray-200 max-h-72 overflow-y-auto">
-                  <button
-                    onClick={() => {
-                      setSelectedPanneauId(null);
-                      setShowPanneauDropdown(false);
-                    }}
-                    className="w-full px-4 py-2.5 text-left text-sm hover:bg-blue-50 border-b border-gray-100 font-bold text-blue-700"
-                  >
-                    ✓ Tous les panneaux
-                  </button>
-                  {filteredPanneauxForSearch.length === 0 ? (
-                    <p className="px-4 py-3 text-sm text-gray-400">Aucun panneau trouvé</p>
-                  ) : (
-                    filteredPanneauxForSearch.map((p) => (
-                      <button
-                        key={p.id_panneau}
-                        onClick={() => {
-                          setSelectedPanneauId(p.id_panneau);
-                          setShowPanneauDropdown(false);
-                        }}
-                        className={`w-full px-4 py-2.5 text-left text-sm hover:bg-blue-50 border-b border-gray-50 last:border-0 ${
-                          selectedPanneauId === p.id_panneau
-                            ? 'bg-blue-50 font-bold text-blue-700'
-                            : 'text-gray-700'
-                        }`}
-                      >
-                        <p className="truncate">{p.nom}</p>
-                        {p.adresse && <p className="text-xs text-gray-400 truncate">{p.adresse}</p>}
-                      </button>
-                    ))
-                  )}
-                </div>
-              </>
-            )}
-          </div>
-
-          {/* Filtre statut */}
-          <div>
-            <select
-              value={statutFilter}
-              onChange={(e) => setStatutFilter(e.target.value)}
-              className="w-full px-3 sm:px-4 py-2.5 sm:py-3 border-2 border-gray-200 rounded-xl focus:border-blue-400 outline-none text-xs sm:text-sm bg-white"
-            >
-              <option value="tous">Tous les statuts</option>
-              <option value="ACTIVE">ACTIVE</option>
-              <option value="En attente">En attente</option>
-              <option value="Confirmée">Confirmée</option>
-              <option value="En cours">En cours</option>
-              <option value="Terminée">Terminée</option>
-              <option value="Expirée">Expirée</option>
-            </select>
-          </div>
         </div>
 
-        {/* Toggle "Sans photo uniquement" */}
-        <div className="flex items-center gap-2">
-          <label className="flex items-center gap-2 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={onlyWithoutPhoto}
-              onChange={(e) => setOnlyWithoutPhoto(e.target.checked)}
-              className="w-4 h-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-            />
-            <span className="text-xs sm:text-sm text-gray-700 font-medium">
-              Afficher uniquement les réservations sans photo
-            </span>
-          </label>
-        </div>
-
-        {/* Filtres actifs */}
-        {(selectedPanneauId || statutFilter !== 'tous' || searchTerm || onlyWithoutPhoto) && (
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-[10px] sm:text-xs text-gray-500 font-bold">Filtres actifs :</span>
-            {selectedPanneauId && (
-              <span className="px-2 py-1 bg-blue-100 text-blue-700 rounded-lg text-[10px] sm:text-xs font-bold flex items-center gap-1">
-                Panneau : {panneaux.find((p) => p.id_panneau === selectedPanneauId)?.nom}
-                <button onClick={() => setSelectedPanneauId(null)}>
-                  <X size={12} />
-                </button>
-              </span>
-            )}
-            {statutFilter !== 'tous' && (
-              <span className="px-2 py-1 bg-amber-100 text-amber-700 rounded-lg text-[10px] sm:text-xs font-bold flex items-center gap-1">
-                Statut : {statutFilter}
-                <button onClick={() => setStatutFilter('tous')}>
-                  <X size={12} />
-                </button>
-              </span>
-            )}
-            {searchTerm && (
-              <span className="px-2 py-1 bg-gray-100 text-gray-700 rounded-lg text-[10px] sm:text-xs font-bold flex items-center gap-1">
-                Recherche : {searchTerm}
-                <button onClick={() => setSearchTerm('')}>
-                  <X size={12} />
-                </button>
-              </span>
-            )}
-            {onlyWithoutPhoto && (
-              <span className="px-2 py-1 bg-purple-100 text-purple-700 rounded-lg text-[10px] sm:text-xs font-bold flex items-center gap-1">
-                Sans photo uniquement
-                <button onClick={() => setOnlyWithoutPhoto(false)}>
-                  <X size={12} />
-                </button>
-              </span>
-            )}
-          </div>
-        )}
       </div>
 
       {/* ============ LISTE ============ */}
@@ -484,8 +643,49 @@ export default function ReservationsManager({ user }: { user: any }) {
           <p className="text-xs sm:text-sm text-gray-500 mt-1">Essayez de modifier vos filtres</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3 sm:gap-4">
-          {filteredReservations.map((r) => {
+        <div className="flex flex-col w-full min-w-0 gap-5 sm:gap-6">
+
+          {groupedReservations.map(group => (
+
+            <section
+              key={group.key}
+              className="w-full min-w-0 rounded-xl sm:rounded-2xl border border-blue-200 bg-white overflow-hidden shadow-sm"
+            >
+
+              <div className="w-full flex items-center justify-between flex-wrap gap-2 px-3 sm:px-5 py-3 bg-blue-700 text-white">
+
+                <div className="flex items-center gap-2 min-w-0">
+
+                  <User
+                    size={18}
+                    className="text-white shrink-0"
+                  />
+
+                  <h3 className="font-bold text-white text-sm sm:text-base uppercase break-words">
+                    {group.name}
+                  </h3>
+
+                </div>
+
+                <span className="px-3 py-1 rounded-full bg-blue-100 text-blue-800 font-semibold text-xs">
+
+                  {group.reservations.length} face(s)
+
+                  {' / '}
+
+                  {new Set(
+                    group.reservations.map(
+                      r => r.id_reservation
+                    )
+                  ).size} reservation(s)
+
+                </span>
+
+              </div>
+
+              <div className="grid w-full min-w-0 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3 sm:gap-4 p-3 sm:p-4">
+
+                {group.reservations.map((r) => {
             const category = getCategory(r);
             const expired = category === 'expiree';
             const needsPhoto = category === 'active_sans_photo';
@@ -493,8 +693,7 @@ export default function ReservationsManager({ user }: { user: any }) {
             return (
               <motion.div
                 key={`${r.id_ligne}-${r.id_reservation}`}
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
+                initial={false}
                 className={`rounded-xl sm:rounded-2xl shadow-lg border overflow-hidden flex flex-col transition ${
                   expired
                     ? 'bg-gray-50 border-gray-200 opacity-70'
@@ -509,6 +708,8 @@ export default function ReservationsManager({ user }: { user: any }) {
                     <>
                       <img
                         src={r.photoCampagneUrl}
+                        loading="lazy"
+                        decoding="async"
                         alt={`Campagne ${r.client_nom}`}
                         className="w-full h-full object-cover"
                       />
@@ -566,30 +767,72 @@ export default function ReservationsManager({ user }: { user: any }) {
                   </div>
                 </div>
 
-                {/* ============ INFOS RÉSERVATION ============ */}
+                
+
+        <div className="w-full border-t border-gray-100 p-2 bg-gray-50 space-y-2">
+
+          {r.videoCampagneUrl && (
+
+            <video
+              key={r.videoCampagneUrl}
+              src={r.videoCampagneUrl}
+              controls
+              playsInline
+              preload="none"
+              className="w-full aspect-video rounded-md bg-black object-contain"
+            />
+
+          )}
+
+          <label
+            className={
+                'flex w-full min-h-8 items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-[11px] font-semibold transition ' +
+                (
+                    uploadingVideo !== null || expired
+                    ? 'bg-gray-100 text-gray-400 cursor-not-allowed'
+                    : 'bg-indigo-50 text-indigo-700 border border-indigo-200 cursor-pointer hover:bg-indigo-100'
+                )
+            }
+          >
+
+            <Upload size={12} />
+
+            {
+              uploadingVideo === r.id_reservation
+                ? videoProgressMessage
+                : r.videoCampagneUrl
+                  ? 'Remplacer la vidéo'
+                  : 'Ajouter une vidéo'
+            }
+
+            <input
+              type="file"
+              accept="video/mp4,video/webm,video/quicktime"
+              className="hidden"
+              disabled={
+                  uploadingVideo !== null ||
+                  expired
+              }
+              onChange={e => {
+
+                  const file = e.currentTarget.files?.[0];
+
+                  e.currentTarget.value = '';
+
+                  if (file) {
+                      void handleVideoUpload(r, file);
+                  }
+              }}
+            />
+
+          </label>
+
+        </div>
+
+        {/* ============ INFOS RÉSERVATION ============ */}
                 <div className="p-3 sm:p-4 flex-1 flex flex-col">
                   {/* Client en titre + statut */}
-                  <div className="flex items-start justify-between gap-2 mb-2 sm:mb-3">
-                    <div className="min-w-0 flex-1">
-                      <p className="font-bold text-blue-800 text-xs sm:text-sm truncate">
-                        {r.client_nom || 'Client non spécifié'}
-                      </p>
-                      <p className="text-[9px] sm:text-[10px] text-gray-400 truncate mt-0.5">
-                        {r.numero_commande}
-                      </p>
-                    </div>
-                    <span
-                      className={`px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-lg text-[9px] sm:text-[10px] font-bold shrink-0 ${
-                        expired
-                          ? 'bg-gray-200 text-gray-600'
-                          : r.statut === 'ACTIVE' || r.statut === 'Confirmée'
-                          ? 'bg-emerald-100 text-emerald-700'
-                          : 'bg-amber-100 text-amber-700'
-                      }`}
-                    >
-                      {r.statut_display || r.statut}
-                    </span>
-                  </div>
+                  
 
                   {/* Détails */}
                   <div className="space-y-1 sm:space-y-1.5 text-[10px] sm:text-xs text-gray-600">
@@ -627,8 +870,14 @@ export default function ReservationsManager({ user }: { user: any }) {
                   </div>
                 </div>
               </motion.div>
-            );
-          })}
+              );
+            })}
+
+              </div>
+            </section>
+
+          ))}
+
         </div>
       )}
 
@@ -695,7 +944,102 @@ export default function ReservationsManager({ user }: { user: any }) {
                 )}
               </div>
 
-              {/* Photo actuelle */}
+              
+
+        <div className="mb-3 p-3 border border-blue-200 bg-blue-50 rounded-lg space-y-2">
+
+          <label className="block text-xs font-bold text-blue-800">
+            Date réelle d'affichage
+          </label>
+
+          <input
+            type="date"
+            value={dateAffichage}
+            min={dateOnly(photoModal.reservation.dateDebut)}
+            max={jourKinshasa()}
+            disabled={uploadingPhoto}
+            onChange={e => setDateAffichage(e.target.value)}
+            className="w-full h-10 px-2 border border-blue-200 rounded-lg bg-white text-sm"
+          />
+
+          {(() => {
+
+            const debut = Date.parse(
+                dateOnly(photoModal.reservation.dateDebut)
+            );
+
+            const fin = Date.parse(
+                dateOnly(photoModal.reservation.dateFin)
+            );
+
+            const actual = Date.parse(dateAffichage);
+
+            if (
+                !Number.isFinite(debut) ||
+                !Number.isFinite(fin) ||
+                !Number.isFinite(actual) ||
+                actual < debut
+            ) {
+                return null;
+            }
+
+            const retard = Math.round(
+                (actual - debut) / 86400000
+            );
+
+            const duree = Math.round(
+                (fin - debut) / 86400000
+            ) + 1;
+
+            const nouvelleFin = new Date(
+                fin + retard * 86400000
+            ).toLocaleDateString('fr-FR', {
+                timeZone: 'UTC'
+            });
+
+            return (
+              <div className="grid grid-cols-2 gap-2 text-xs">
+
+                <div>
+                  <span className="text-gray-500">
+                    Retard
+                  </span>
+                  <p className="font-bold text-amber-700">
+                    {retard} jour(s)
+                  </p>
+                </div>
+
+                <div>
+                  <span className="text-gray-500">
+                    Durée conservée
+                  </span>
+                  <p className="font-bold text-blue-700">
+                    {duree} jours
+                  </p>
+                </div>
+
+                <div className="col-span-2">
+                  <span className="text-gray-500">
+                    Nouvelle échéance
+                  </span>
+                  <p className="font-bold text-emerald-700">
+                    {nouvelleFin}
+                  </p>
+                </div>
+
+              </div>
+            );
+
+          })()}
+
+          <p className="text-[10px] text-blue-700">
+            Les dates seront modifiées uniquement
+            si la nouvelle période ne provoque aucun conflit.
+          </p>
+
+        </div>
+
+        {/* Photo actuelle */}
               {photoModal.reservation.photoCampagneUrl && !photoPreview && (
                 <div className="mb-3 sm:mb-4">
                   <p className="text-[10px] sm:text-xs font-bold text-gray-500 uppercase mb-2">

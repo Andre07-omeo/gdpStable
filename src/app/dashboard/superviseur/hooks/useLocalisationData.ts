@@ -1,4 +1,6 @@
 'use client';
+import { gdpGlobalFetch } from '@/lib/gdpGlobalCache';
+
 
 export const dynamic = 'force-dynamic';
 
@@ -98,7 +100,7 @@ export function useLocalisationData() {
       };
       if (body) options.body = JSON.stringify(body);
 
-      const res = await fetch(endpoint, options);
+      const res = await gdpGlobalFetch(endpoint, options);
       const data = await res.json();
 
       if (!res.ok) {

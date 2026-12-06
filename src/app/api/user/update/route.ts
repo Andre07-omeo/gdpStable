@@ -1,3 +1,4 @@
+import { withGdpAudit } from "@/lib/gdpAudit";
 // src/app/api/user/update/route.ts
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
@@ -9,7 +10,7 @@ const ALLOWED_FIELDS = [
   'telephone', 'departement', 'fonction', 'email',
 ];
 
-export async function PUT(req: Request) {
+ async function gdpAuditInternal_PUT(req: Request) {
   try {
     const token = (await cookies()).get('auth_token')?.value;
     if (!token) {
@@ -70,3 +71,5 @@ export async function PUT(req: Request) {
     return NextResponse.json({ error: 'Erreur serveur' }, { status: 500 });
   }
 }
+
+export const PUT = withGdpAudit(gdpAuditInternal_PUT);

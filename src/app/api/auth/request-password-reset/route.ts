@@ -1,3 +1,4 @@
+import { withGdpAudit } from "@/lib/gdpAudit";
 // src/app/api/auth/request-password-reset/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import jwt from 'jsonwebtoken';
@@ -6,7 +7,7 @@ import { sendPasswordResetEmail } from '@/lib/mailer';
 
 export const dynamic = 'force-dynamic';
 
-export async function POST(request: NextRequest) {
+ async function gdpAuditInternal_POST(request: NextRequest) {
   try {
     const { email } = await request.json();
 
@@ -90,3 +91,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withGdpAudit(gdpAuditInternal_POST);

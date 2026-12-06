@@ -1,3 +1,6 @@
+
+import { getGdpSharedPool } from '@/lib/gdpSharedPool';
+import { withGdpAudit } from "@/lib/gdpAudit";
 ﻿// src/app/api/facture/validate/route.ts
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -5,7 +8,7 @@ import mysql from 'mysql2/promise';
 import jwt from 'jsonwebtoken';
 export const dynamic = 'force-dynamic';
 
-const pool = mysql.createPool({
+const pool = getGdpSharedPool({
   host: process.env.MYSQL_HOST || 'localhost',
   user: process.env.MYSQL_USER || 'root',
   password: process.env.MYSQL_PASSWORD || '',
@@ -23,7 +26,7 @@ function getUserIdFromToken(request: NextRequest): number | null {
     if (!token) return null;
     const decoded = jwt.verify(
       token,
-      process.env.JWT_SECRET || 'votre_secret'
+      process.env.JWT_SECRET!
     ) as any;
     return decoded.userId || decoded.id || null;
   } catch {
@@ -112,7 +115,7 @@ function normaliserTrancheModePaiement(valeur: any, defaut: 'especes' | 'cheque'
   return alias[val] || defaut;
 }
 
-export async function POST(request: NextRequest) {
+ async function gdpAuditInternal_POST(request: NextRequest) {
   const connection = await pool.getConnection();
 
   try {
@@ -474,3 +477,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withGdpAudit(gdpAuditInternal_POST);

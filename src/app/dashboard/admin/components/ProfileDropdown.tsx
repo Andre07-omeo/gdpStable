@@ -158,15 +158,7 @@ export function ProfileDropdown({
           ============================================ */}
       <button
         onClick={() => setIsOpen(!isOpen)}
-        className="
-          group relative flex items-center gap-2 pl-1 pr-2.5 py-1
-          rounded-full
-          bg-white/5 hover:bg-white/10
-          border border-white/10 hover:border-white/25
-          transition-all duration-300
-          active:scale-95
-          hover:shadow-lg hover:shadow-white/5
-        "
+        className="group relative flex items-center gap-2 pl-1 pr-2.5 py-1 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 hover:border-white/25 transition-all duration-300 active:scale-95 hover:shadow-lg hover:shadow-white/5"
         aria-expanded={isOpen}
         aria-haspopup="true"
       >
@@ -208,19 +200,7 @@ export function ProfileDropdown({
           ============================================ */}
       {isOpen && (
         <div
-          className="
-            fixed right-2 sm:right-4
-            top-[70px]
-            bottom-3
-            w-[calc(100vw-16px)] sm:w-[360px]
-            bg-slate-950/95 backdrop-blur-2xl
-            border border-white/10
-            rounded-2xl
-            shadow-2xl shadow-black/60
-            overflow-hidden
-            flex flex-col
-            animate-dropdownIn
-          "
+          className="fixed right-2 sm:right-4 top-[70px] bottom-3 w-[calc(100vw-16px)] sm:w-[360px] bg-slate-950/95 backdrop-blur-2xl border border-white/10 rounded-2xl shadow-2xl shadow-black/60 overflow-hidden flex flex-col animate-dropdownIn"
           style={{ zIndex: 100 }}
           role="menu"
         >
@@ -297,14 +277,7 @@ export function ProfileDropdown({
                   <button
                     key={action.id}
                     onClick={handleAction(action.onClick)}
-                    className="
-                      group w-full flex items-center gap-3 px-5 py-2.5
-                      text-white/80 hover:text-white 
-                      hover:bg-gradient-to-r hover:from-white/5 hover:to-transparent
-                      text-[13px] font-medium
-                      transition-all duration-200
-                      relative
-                    "
+                    className="group w-full flex items-center gap-3 px-5 py-2.5 text-white/80 hover:text-white hover:bg-gradient-to-r hover:from-white/5 hover:to-transparent text-[13px] font-medium transition-all duration-200 relative"
                     role="menuitem"
                   >
                     <span className="absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-0 bg-blue-400 rounded-r transition-all duration-300 group-hover:h-full" />
@@ -376,16 +349,7 @@ export function ProfileDropdown({
             <div className="p-2">
               <button
                 onClick={handleAction(onLogout)}
-                className="
-                  w-full flex items-center gap-3 px-4 py-3
-                  rounded-xl
-                  text-red-400 hover:text-white
-                  bg-red-500/5 hover:bg-gradient-to-r hover:from-red-500 hover:to-rose-600
-                  text-[13px] font-bold
-                  transition-all duration-300
-                  group
-                  shadow-lg shadow-transparent hover:shadow-red-500/30
-                "
+                className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-red-400 hover:text-white bg-red-500/5 hover:bg-gradient-to-r hover:from-red-500 hover:to-rose-600 text-[13px] font-bold transition-all duration-300 group shadow-lg shadow-transparent hover:shadow-red-500/30"
                 role="menuitem"
               >
                 <LogOut size={16} className="flex-shrink-0 transition-transform duration-300 group-hover:-translate-x-0.5" />
@@ -472,12 +436,7 @@ function MenuItem({
   return (
     <button
       onClick={onClick}
-      className="
-        group w-full flex items-center gap-3 px-5 py-2.5
-        text-white/80 hover:text-white 
-        transition-all duration-200
-        relative
-      "
+      className="group w-full flex items-center gap-3 px-5 py-2.5 text-white/80 hover:text-white transition-all duration-200 relative"
       role="menuitem"
     >
       <span className={`absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-0 rounded-r transition-all duration-300 group-hover:h-8 ${colorMap[color].split(' ')[1]}`} />

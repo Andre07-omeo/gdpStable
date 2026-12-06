@@ -302,3 +302,222 @@ body {
   .no-print { display: none !important; }
   body { background: white !important; }
 }
+
+/* GDP_RESPONSIVE_GLOBAL_V1 */
+
+/* Regles pour les ecrans uniquement.
+   Impression et facturation non modifiees. */
+
+@media screen {
+
+    .gdp-login-responsive {
+        width: 100%;
+        min-width: 0;
+        box-sizing: border-box;
+    }
+
+    .stat-card {
+        min-width: 0;
+        max-width: 100%;
+    }
+
+    .stat-card-label {
+        font-size: clamp(10px, 0.65vw, 13px);
+        line-height: 1.2;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
+    .stat-card-value {
+        line-height: 1.15;
+    }
+}
+
+/* Telephones */
+
+@media screen and (max-width: 639px) {
+
+    .stat-card {
+        min-height: 40px;
+    }
+
+    .stat-card-label {
+        font-size: 10px;
+    }
+
+    .stat-card-value {
+        font-size: 14px;
+    }
+
+    .gdp-login-responsive input:not([type="checkbox"]):not([type="radio"]) {
+        min-width: 0;
+        max-width: 100%;
+        font-size: 16px;
+    }
+
+    .gdp-login-responsive select,
+    .gdp-login-responsive textarea {
+        font-size: 16px;
+        max-width: 100%;
+    }
+
+    .gdp-login-responsive button {
+        min-height: 44px;
+    }
+}
+
+/* Telephones en mode paysage */
+
+@media screen and (max-height: 500px)
+and (orientation: landscape) {
+
+    .gdp-commercial-responsive-map {
+        min-height: 160px;
+        height: 65vh;
+        height: 65dvh;
+    }
+}
+
+/* Ecrans tactiles */
+
+@media screen and (pointer: coarse) {
+
+    .gdp-login-responsive {
+        -webkit-text-size-adjust: 100%;
+        text-size-adjust: 100%;
+    }
+}
+
+/* Grand ecran 2K et 4K */
+
+@media screen and (min-width: 2560px) {
+
+    .stat-card-label {
+        font-size: 13px;
+    }
+
+    .stat-card-value {
+        font-size: 26px;
+    }
+}
+
+/* Respect des preferences d'accessibilite */
+
+@media screen and (prefers-reduced-motion: reduce) {
+
+    .animate-shimmer,
+    .animate-pulse-soft,
+    .ring-pulse,
+    .ring-gold-pulse {
+        animation: none !important;
+    }
+}
+
+/* FIN GDP_RESPONSIVE_GLOBAL_V1 */
+
+
+
+/* GDP_ADMIN_USERS_V9 */
+
+@media screen {
+
+    [data-gdp-users-v9] {
+        width: 100%;
+        min-width: 0;
+        max-width: 100%;
+        min-height: 0;
+        box-sizing: border-box;
+    }
+
+    [data-gdp-users-v9] h1 {
+        font-size: clamp(15px,1.1vw,22px);
+        line-height: 1.2;
+        margin-bottom: 2px;
+    }
+
+    [data-gdp-users-v9] h2 {
+        line-height: 1.2;
+    }
+
+    [data-gdp-users-v9] h3 {
+        line-height: 1.2;
+    }
+
+    [data-gdp-users-v9] :where(
+        .space-y-6,
+        .space-y-5,
+        .space-y-4
+    ) > :not([hidden]) ~ :not([hidden]) {
+        margin-top: 6px;
+        margin-bottom: 0;
+    }
+
+    [data-gdp-users-v9] :where(
+        .mb-6,
+        .mb-5,
+        .mb-4
+    ) {
+        margin-bottom: 6px;
+    }
+
+    [data-gdp-users-v9] :where(
+        .p-6,
+        .p-5,
+        .p-4
+    ):not([role="dialog"]):not([role="dialog"] *) {
+        padding: 8px;
+    }
+
+    [data-gdp-users-v9] :where(
+        .gap-6,
+        .gap-5,
+        .gap-4
+    ) {
+        gap: 8px;
+    }
+
+    [data-gdp-users-v9] input,
+    [data-gdp-users-v9] select {
+        min-width: 0;
+        max-width: 100%;
+    }
+
+    [data-gdp-users-v9] .grid > * {
+        min-width: 0;
+    }
+
+    [data-gdp-users-v9] .overflow-y-auto {
+        scrollbar-width: thin;
+        scrollbar-color: #94a3b8 #f1f5f9;
+    }
+}
+
+@media screen and (max-width: 639px) {
+
+    [data-gdp-users-v9] {
+        padding: 4px;
+    }
+
+    [data-gdp-users-v9] input:not([type="checkbox"]):not([type="radio"]),
+    [data-gdp-users-v9] select {
+        font-size: 16px;
+    }
+
+    [data-gdp-users-v9] :where(.flex-wrap) {
+        max-width: 100%;
+    }
+
+    [data-gdp-users-v9] :where(.break-words) {
+        overflow-wrap: anywhere;
+    }
+}
+
+@media screen and (min-width: 2560px) {
+
+    [data-gdp-users-v9] {
+        max-width: none;
+    }
+}
+
+/* FIN GDP_ADMIN_USERS_V9 */
+

@@ -87,8 +87,8 @@ export interface ReservationMap {
 
 export type MarkerColor = 
   | 'red'      // Panneau en panne
-  | 'yellow'   // Toutes faces occupées, sans image
-  | 'blue'     // Toutes faces occupées, avec image
+  | 'yellow'   // Toutes Occupées, sans image
+  | 'blue'     // Toutes Occupées, avec image
   | 'green'    // Faces libres
   | 'gray';    // Aucune face
 

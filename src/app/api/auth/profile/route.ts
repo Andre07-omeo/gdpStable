@@ -1,3 +1,4 @@
+import { withGdpAudit } from "@/lib/gdpAudit";
 // src/app/api/auth/profile/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import jwt from 'jsonwebtoken';
@@ -53,7 +54,7 @@ function getUserIdFromToken(request: NextRequest): number | null {
 // ============================================
 // PUT — Mettre à jour le profil
 // ============================================
-export async function PUT(request: NextRequest) {
+ async function gdpAuditInternal_PUT(request: NextRequest) {
   try {
     const userId = getUserIdFromToken(request);
     if (!userId) {
@@ -163,3 +164,5 @@ export async function PUT(request: NextRequest) {
     );
   }
 }
+
+export const PUT = withGdpAudit(gdpAuditInternal_PUT);

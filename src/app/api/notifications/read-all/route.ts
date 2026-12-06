@@ -1,25 +1,32 @@
-// src/app/api/notifications/read-all/route.ts
 
-import { NextResponse } from 'next/server';
+import { withGdpAudit } from '@/lib/gdpAudit';
 import { execute } from '@/lib/db';
 
-export async function PATCH(request: Request) {
-  try {
-    const { searchParams } = new URL(request.url);
-    const userId = searchParams.get('userId');
+import {
+    requireOwnNotifications,
+    notificationError
+} from '@/lib/gdpNotificationSecurity';
 
-    if (!userId) {
-      return NextResponse.json({ error: 'userId manquant' }, { status: 400 });
+async function handlePATCH(request: Request) {
+
+    try {
+
+        const userId = await requireOwnNotifications(request);
+
+        await execute(
+            'UPDATE notifications ' +
+            'SET est_lu = 1, lu_le = NOW() ' +
+            'WHERE id_utilisateur = ? ' +
+            'AND COALESCE(est_lu, 0) = 0',
+            [userId]
+        );
+
+        return Response.json({ success: true });
+
+    } catch (error) {
+
+        return notificationError(error);
     }
-
-    await execute(
-      `UPDATE notifications SET est_lu = 1 WHERE id_utilisateur = ? AND est_lu = 0`,
-      [Number(userId)]
-    );
-
-    return NextResponse.json({ success: true });
-  } catch (error) {
-    console.error('❌ PATCH /api/notifications/read-all:', error);
-    return NextResponse.json({ error: 'Erreur serveur' }, { status: 500 });
-  }
 }
+
+export const PATCH = withGdpAudit(handlePATCH);

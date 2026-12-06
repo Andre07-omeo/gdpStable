@@ -1,29 +1,32 @@
-import { NextRequest, NextResponse } from 'next/server';
-import jwt from 'jsonwebtoken';
+
+import { withGdpAudit } from '@/lib/gdpAudit';
 import { execute } from '@/lib/db';
 
-export async function PATCH(request: NextRequest) {
-  try {
-    const token = request.cookies.get('auth_token')?.value;
-    if (!token) {
-      return NextResponse.json({ error: 'Non authentifié' }, { status: 401 });
+import {
+    requireOwnNotifications,
+    notificationError
+} from '@/lib/gdpNotificationSecurity';
+
+async function handlePATCH(request: Request) {
+
+    try {
+
+        const userId = await requireOwnNotifications(request);
+
+        await execute(
+            'UPDATE notifications ' +
+            'SET est_lu = 1, lu_le = NOW() ' +
+            'WHERE id_utilisateur = ? ' +
+            'AND COALESCE(est_lu, 0) = 0',
+            [userId]
+        );
+
+        return Response.json({ success: true });
+
+    } catch (error) {
+
+        return notificationError(error);
     }
-
-    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'default_secret') as any;
-    const userId = decoded.id_user ?? decoded.userId ?? decoded.id;
-    if (!userId) {
-      return NextResponse.json({ error: 'Token invalide' }, { status: 401 });
-    }
-
-    // ✅ est_lu au lieu de lue
-    await execute(
-      `UPDATE notifications SET est_lu = 1 WHERE id_utilisateur = ? AND est_lu = 0`,
-      [userId]
-    );
-
-    return NextResponse.json({ success: true });
-  } catch (err) {
-    console.error('❌ Erreur PATCH read-all:', err);
-    return NextResponse.json({ error: 'Erreur serveur' }, { status: 500 });
-  }
 }
+
+export const PATCH = withGdpAudit(handlePATCH);

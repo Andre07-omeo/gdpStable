@@ -1,279 +1,277 @@
-const CACHE_VERSION = 'v2.4.1';   // ⚠️ incrémenté
-const CACHE_NAME = `gestion-panneaux-${CACHE_VERSION}`;
 
-// ⚠️ NE PAS pré-cacher '/' ou '/login'
-const PRECACHE_URLS = [
-  '/manifest.webmanifest',
-  '/icons/icon-16x16.png',
-  '/icons/icon-32x32.png',
-  '/icons/icon-48x48.png',
-  '/icons/icon-72x72.png',
-  '/icons/icon-96x96.png',
-  '/icons/icon-128x128.png',
-  '/icons/icon-144x144.png',
-  '/icons/icon-152x152.png',
-  '/icons/icon-192x192.png',
-  '/icons/icon-384x384.png',
-  '/icons/icon-512x512.png',
-  '/icons/maskable-192x192.png',
-  '/icons/maskable-512x512.png',
-  '/icons/apple-touch-icon-180x180.png',
-];
+/* GDP_SERVICE_WORKER_V121 */
 
-// ⏱️ Timeout pour les requêtes réseau (évite les blocages)
-const NETWORK_TIMEOUT_MS = 10000;
+const CACHE_VERSION = 'v12.1';
 
-/* ================================
-   DÉTECTION CACHE
-================================ */
-async function isCacheUsable() {
-  try {
-    if (!('caches' in self)) return false;
-    const test = await caches.open('__probe__');
-    await test.put('/__probe__', new Response('ok'));
-    await caches.delete('__probe__');
-    return true;
-  } catch {
-    return false;
-  }
-}
+const CACHE_NAME =
+    'gestion-panneaux-public-' + CACHE_VERSION;
 
-/* ================================
-   HELPERS
-================================ */
-const isStaticAsset = (pathname) =>
-  pathname.startsWith('/_next/static/') ||
-  pathname.startsWith('/icons/') ||
-  /\.(?:js|css|png|jpg|jpeg|gif|svg|webp|ico|avif|woff|woff2|ttf|otf|webmanifest|json)$/i.test(pathname);
+const PUBLIC_ASSETS = new Set(
+    ["/icons/apple-touch-icon-114x114.png","/icons/apple-touch-icon-120x120.png","/icons/apple-touch-icon-144x144.png","/icons/apple-touch-icon-152x152.png","/icons/apple-touch-icon-180x180.png","/icons/apple-touch-icon-57x57.png","/icons/apple-touch-icon-60x60.png","/icons/apple-touch-icon-72x72.png","/icons/apple-touch-icon-76x76.png","/icons/favicon-16x16.png","/icons/favicon-32x32.png","/icons/icon-128x128.png","/icons/icon-144x144.png","/icons/icon-152x152.png","/icons/icon-16x16.png","/icons/icon-192x192.png","/icons/icon-32x32.png","/icons/icon-384x384.png","/icons/icon-48x48.png","/icons/icon-512x512.png","/icons/icon-72x72.png","/icons/icon-96x96.png","/icons/maskable-192x192.png","/icons/maskable-512x512.png","/icons/panneau-marker.svg","/icons/source-512.png","/icons/user-location.svg","/manifest.webmanifest","/favicon.ico"]
+);
 
-const isApiRequest = (pathname) => pathname.startsWith('/api/');
-const isUploadRequest = (pathname) => pathname.startsWith('/uploads/');
-const isNavigationRequest = (request) => request.mode === 'navigate';
-const isRangeRequest = (request) => request.headers.has('range');
-const isSameOrigin = (url) => url.origin === self.location.origin;
+const OFFLINE_HTML =
+    "\n<!DOCTYPE html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\"\ncontent=\"width=device-width,initial-scale=1\">\n<title>GDP - Hors connexion</title>\n<style>\n*{box-sizing:border-box}\nbody{\nmargin:0;\nmin-height:100vh;\ndisplay:grid;\nplace-items:center;\npadding:16px;\nfont-family:Arial,sans-serif;\nbackground:#eff6ff;\ncolor:#172554\n}\nmain{\nwidth:100%;\nmax-width:460px;\nbackground:white;\npadding:32px;\nborder:1px solid #dbeafe;\nborder-radius:18px;\ntext-align:center\n}\np{line-height:1.6;color:#475569}\na{\ndisplay:inline-block;\nbackground:#1d4ed8;\ncolor:white;\npadding:14px 24px;\nborder-radius:10px;\ntext-decoration:none\n}\n</style>\n</head>\n<body>\n<main>\n<h1>Gestion Panneaux Pro</h1>\n<p>Le serveur est actuellement inaccessible.</p>\n<p>Les operations commerciales necessitent\nune connexion securisee.</p>\n<a href=\"/login\">Reessayer</a>\n<p>GDP - Dispromalt</p>\n</main>\n</body>\n</html>\n";
 
-/* ================================
-   SMART ROUTING
-================================ */
-function resolveStrategy(request, url) {
-  if (request.method !== 'GET') return 'passthrough';
-  if (!isSameOrigin(url)) return 'passthrough';
-  if (isApiRequest(url.pathname)) return 'passthrough';
-  if (isRangeRequest(request)) return 'passthrough';
+const MAX_ENTRIES = 120;
+const MAX_BYTES = 2 * 1024 * 1024;
 
-  // ✅ CRUCIAL : NE JAMAIS intercepter les navigations
-  if (isNavigationRequest(request)) return 'passthrough';
+async function openCache() {
 
-  // ✅ Les icônes et le manifeste doivent être servis en priorité depuis le cache
-  if (url.pathname.startsWith('/icons/') || url.pathname === '/manifest.webmanifest') {
-    return 'static';
-  }
+    try {
 
-  if (isUploadRequest(url.pathname)) return 'network-only';
-  if (isStaticAsset(url.pathname)) return 'static';
+        return await caches.open(CACHE_NAME);
 
-  // ⚠️ Par défaut : passthrough (le navigateur gère nativement)
-  //    On évite networkFirst qui peut bloquer
-  return 'passthrough';
-}
+    } catch {
 
-/* ================================
-   CACHE HELPERS
-================================ */
-async function safeCacheOpen() {
-  const usable = await isCacheUsable();
-  if (!usable) return null;
-  try {
-    return await caches.open(CACHE_NAME);
-  } catch {
-    return null;
-  }
-}
-
-async function safeCacheMatch(request) {
-  const usable = await isCacheUsable();
-  if (!usable) return null;
-  try {
-    return await caches.match(request);
-  } catch {
-    return null;
-  }
-}
-
-async function saveResponse(requestOrUrl, response) {
-  if (!response || !response.ok || response.redirected) return;
-  const validTypes = ['basic', 'default', 'cors'];
-  if (!validTypes.includes(response.type)) return;
-  try {
-    const cache = await safeCacheOpen();
-    if (!cache) return;
-    await cache.put(requestOrUrl, response.clone());
-  } catch {
-    // Silencieux
-  }
-}
-
-/* ================================
-   FETCH AVEC TIMEOUT
-================================ */
-async function fetchWithTimeout(request, timeoutMs) {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const response = await fetch(
-      new Request(request, {
-        redirect: 'follow',
-        cache: 'no-store',
-        signal: controller.signal,
-      })
-    );
-    clearTimeout(timeoutId);
-    return response;
-  } catch (err) {
-    clearTimeout(timeoutId);
-    throw err;
-  }
-}
-
-/* ================================
-   STRATÉGIES
-================================ */
-async function cacheFirstStatic(request, event) {
-  const cached = await safeCacheMatch(request);
-  if (cached) {
-    // Revalidation en arrière-plan, mais sans bloquer
-    event.waitUntil(
-      fetchWithTimeout(request, NETWORK_TIMEOUT_MS)
-        .then((response) => saveResponse(request, response))
-        .catch(() => {})
-    );
-    return cached;
-  }
-  try {
-    const response = await fetchWithTimeout(request, NETWORK_TIMEOUT_MS);
-    if (response.ok && !response.redirected) {
-      event.waitUntil(saveResponse(request, response));
+        return null;
     }
-    return response;
-  } catch {
-    return new Response('', {
-      status: 503,
-      statusText: 'Offline',
-      headers: { 'Content-Type': 'text/plain' },
-    });
-  }
 }
 
-async function networkOnly(request) {
-  try {
-    return await fetchWithTimeout(request, NETWORK_TIMEOUT_MS);
-  } catch {
-    return new Response('', {
-      status: 503,
-      statusText: 'Offline',
-      headers: { 'Content-Type': 'text/plain' },
-    });
-  }
-}
+async function publicAsset(request) {
 
-/* ================================
-   INSTALLATION
-================================ */
-self.addEventListener('install', (event) => {
-  event.waitUntil(
-    (async () => {
-      self.skipWaiting();
-      const usable = await isCacheUsable();
-      if (!usable) {
-        console.warn('[SW] Cache indisponible → precache ignoré');
-        return;
-      }
-      try {
-        const cache = await caches.open(CACHE_NAME);
-        await Promise.all(
-          PRECACHE_URLS.map((url) =>
-            cache.add(url).catch((err) => {
-              console.warn('[SW] Precache échoué:', url, err);
-            })
-          )
-        );
-        console.log('[SW] Precache terminé');
-      } catch (err) {
-        console.warn('[SW] Precache global échoué', err);
-      }
-    })()
-  );
-});
+    const cache = await openCache();
 
-/* ================================
-   ACTIVATION
-================================ */
-self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    (async () => {
-      const usable = await isCacheUsable();
-      if (usable) {
-        try {
-          const keys = await caches.keys();
-          await Promise.all(
-            keys
-              .filter((key) => key !== CACHE_NAME && key !== '__probe__')
-              .map((key) => caches.delete(key))
-          );
-          console.log('[SW] Anciens caches nettoyés');
-        } catch {}
-      }
+    try {
 
-      try {
-        await self.clients.claim();
-      } catch {}
-
-      try {
-        const clients = await self.clients.matchAll();
-        clients.forEach((client) => {
-          client.postMessage({
-            type: 'NEW_VERSION_AVAILABLE',
-            version: CACHE_VERSION,
-          });
+        const response = await fetch(request, {
+            credentials: 'omit',
+            cache: 'default'
         });
-      } catch {}
-    })()
-  );
+
+        if (
+            response.status === 404 ||
+            response.status === 410
+        ) {
+
+            await cache?.delete(request);
+
+            return response;
+        }
+
+        const control =
+            response.headers.get('cache-control') || '';
+
+        const type =
+            response.headers.get('content-type') || '';
+
+        const length = Number(
+            response.headers.get('content-length')
+        );
+
+        if (
+            cache &&
+            response.ok &&
+            !response.redirected &&
+            !/private|no-store|no-cache/i.test(control) &&
+            length > 0 &&
+            length <= MAX_BYTES &&
+            (
+                type.startsWith('image/') ||
+                type.includes('manifest+json') ||
+                type.includes('application/json')
+            )
+        ) {
+
+            try {
+
+                await cache.put(
+                    request,
+                    response.clone()
+                );
+
+                const keys = await cache.keys();
+
+                for (
+                    const key of keys.slice(
+                        0,
+                        Math.max(
+                            0,
+                            keys.length - MAX_ENTRIES
+                        )
+                    )
+                ) {
+
+                    await cache.delete(key);
+                }
+
+            } catch {}
+        }
+
+        return response;
+
+    } catch {
+
+        try {
+
+            const cached = await cache?.match(request);
+
+            if (cached) return cached;
+
+        } catch {}
+
+        return new Response('', {
+            status: 503
+        });
+    }
+}
+
+async function navigation(request) {
+
+    try {
+
+        return await fetch(request, {
+            cache: 'no-store'
+        });
+
+    } catch {
+
+        return new Response(OFFLINE_HTML, {
+            status: 503,
+            headers: {
+                'Content-Type':
+                    'text/html; charset=utf-8',
+                'Cache-Control': 'no-store'
+            }
+        });
+    }
+}
+
+self.addEventListener('install', event => {
+
+    event.waitUntil(self.skipWaiting());
 });
 
-/* ================================
-   FETCH
-================================ */
-self.addEventListener('fetch', (event) => {
-  const { request } = event;
-  const url = new URL(request.url);
-  const strategy = resolveStrategy(request, url);
+self.addEventListener('activate', event => {
 
-  switch (strategy) {
-    case 'static':
-      event.respondWith(cacheFirstStatic(request, event));
-      break;
-    case 'network-only':
-      event.respondWith(networkOnly(request));
-      break;
-    case 'passthrough':
-    default:
-      // ✅ Le navigateur gère nativement (y compris les navigations et l'API)
-      break;
-  }
+    event.waitUntil((async () => {
+
+        try {
+
+            const keys = await caches.keys();
+
+            await Promise.all(
+                keys.filter(key =>
+                    key.startsWith('gestion-panneaux-') &&
+                    key !== CACHE_NAME
+                ).map(key => caches.delete(key))
+            );
+
+        } catch {}
+
+        await self.clients.claim();
+
+        const clients = await self.clients.matchAll();
+
+        for (const client of clients) {
+
+            client.postMessage({
+                type: 'NEW_VERSION_AVAILABLE',
+                version: CACHE_VERSION
+            });
+        }
+
+    })());
 });
 
-/* ================================
-   MESSAGES
-================================ */
-self.addEventListener('message', (event) => {
-  if (event.data?.type === 'SKIP_WAITING') {
-    self.skipWaiting();
-  }
-  if (event.data?.type === 'GET_VERSION') {
-    event.source?.postMessage({
-      type: 'NEW_VERSION_AVAILABLE',
-      version: CACHE_VERSION,
-    });
-  }
+self.addEventListener('fetch', event => {
+
+    const request = event.request;
+
+    if (request.method !== 'GET') return;
+
+    const url = new URL(request.url);
+
+    if (url.origin !== self.location.origin) return;
+
+    if (
+        url.pathname.startsWith('/api/') ||
+        url.pathname.startsWith('/uploads/') ||
+        request.headers.has('range')
+    ) return;
+
+    if (request.mode === 'navigate') {
+
+        event.respondWith(navigation(request));
+
+        return;
+    }
+
+    if (
+        !url.search &&
+        PUBLIC_ASSETS.has(url.pathname)
+    ) {
+
+        event.respondWith(publicAsset(request));
+    }
+});
+
+self.addEventListener('message', event => {
+
+    if (event.data?.type === 'SKIP_WAITING') {
+
+        self.skipWaiting();
+    }
+
+    if (event.data?.type === 'GET_VERSION') {
+
+        event.source?.postMessage({
+            type: 'NEW_VERSION_AVAILABLE',
+            version: CACHE_VERSION
+        });
+    }
+});
+
+// GDP_NATIVE_PUSH_V2
+
+self.addEventListener('push', event => {
+
+    let payload = {};
+
+    try {
+        payload = event.data ? event.data.json() : {};
+    } catch {}
+
+    event.waitUntil(
+        self.registration.showNotification(
+            payload.title || 'GDP - Dispromalt',
+            {
+                body: payload.body || 'Nouvelle notification GDP',
+                icon: '/favicon.ico',
+                badge: '/favicon.ico',
+                tag: 'gdp-' + (payload.id || Date.now()),
+                vibrate: [300, 150, 300, 150, 500],
+                silent: false,
+                data: {
+                    gdpNative: true
+                }
+            }
+        )
+    );
+});
+
+self.addEventListener('notificationclick', event => {
+
+    if (!event.notification.data?.gdpNative) return;
+
+    event.notification.close();
+
+    event.waitUntil((async () => {
+
+        const windows = await self.clients.matchAll({
+            type: 'window',
+            includeUncontrolled: true
+        });
+
+        for (const client of windows) {
+
+            if (new URL(client.url).origin === self.location.origin) {
+                await client.focus();
+                return;
+            }
+        }
+
+        await self.clients.openWindow('/');
+
+    })());
 });

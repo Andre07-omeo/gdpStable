@@ -164,7 +164,7 @@ export default function UsersManagementPage() {
       <div className="min-h-screen flex items-center justify-center bg-gray-50">
         <div className="text-center">
           <Loader2 className="w-12 h-12 text-blue-600 animate-spin mx-auto" />
-          <p className="mt-4 text-sm text-gray-500">
+          <p className="mt-2 text-sm text-gray-500">
             {authLoading ? 'Chargement de la session...' : 'Chargement des utilisateurs...'}
           </p>
         </div>
@@ -175,11 +175,86 @@ export default function UsersManagementPage() {
   const rolesList = roles.map((r) => r.code);
 
   return (
-    <div className="min-h-screen bg-gray-50 p-3 sm:p-4 md:p-6">
-      <div className="max-w-[2400px] mx-auto">
-        <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
+    <div data-gdp-users-v9="true" className="bg-gray-50 w-full min-w-0 p-1 sm:p-2">
+      <div data-gdp-users-compact-top="true" className="w-full min-w-0 max-w-none mx-auto">
+<style>{`
+/* GDP_COMPACT_ADMIN_TOP_V2 */
+
+[data-gdp-users-compact-top] {
+    min-width:0;
+    width:100%;
+}
+
+[data-gdp-users-compact-top] [data-gdp-compact-toolbar] {
+    display:flex !important;
+    align-items:center !important;
+    flex-wrap:nowrap !important;
+    justify-content:space-between;
+    gap:5px !important;
+    margin-bottom:5px !important;
+}
+
+[data-gdp-users-compact-top] [data-gdp-compact-toolbar] h1 {
+    font-size:clamp(12px, 1.5vw, 18px);
+    line-height:1.2;
+    margin:0;
+}
+
+[data-gdp-users-compact-top] [data-gdp-compact-toolbar] p {
+    font-size:10px;
+    margin:0;
+}
+
+[data-gdp-users-compact-top] [data-gdp-compact-toolbar] button {
+    min-height:36px;
+    padding:5px 9px !important;
+    white-space:nowrap;
+    flex-shrink:0;
+}
+
+[data-gdp-users-compact-top] [data-gdp-stats-wrap] {
+    margin:4px 0 !important;
+    padding:0 !important;
+}
+
+[data-gdp-users-compact-top] [data-gdp-filters-wrap] {
+    margin:4px 0 !important;
+    padding:0 !important;
+    overflow-x:auto;
+    min-width:0;
+}
+
+[data-gdp-users-compact-top] [data-gdp-filters-wrap] input {
+    min-width:90px;
+}
+
+[data-gdp-users-compact-top] [data-gdp-filters-wrap] select {
+    min-width:75px;
+    max-width:160px;
+}
+
+@media(max-width:767px) {
+
+    [data-gdp-users-compact-top] [data-gdp-compact-toolbar] button:has(svg) {
+        font-size:0 !important;
+        gap:0 !important;
+        min-width:36px;
+    }
+
+    [data-gdp-users-compact-top] [data-gdp-compact-toolbar] button:has(svg) span {
+        font-size:0 !important;
+    }
+
+    [data-gdp-users-compact-top] [data-gdp-compact-toolbar] button svg {
+        width:18px;
+        height:18px;
+    }
+}
+`}</style>
+
+        <div data-gdp-compact-toolbar="true" className="flex flex-wrap items-center justify-between gap-4 mb-2">
           <div>
-            <h1 className="text-xl sm:text-2xl md:text-3xl font-bold text-gray-800">
+            <h1 className="text-xl sm:text-sm sm:text-lg md:text-sm sm:text-lg font-bold text-gray-800">
               Gestion des utilisateurs
             </h1>
             <p className="text-sm text-gray-500 mt-0.5">
@@ -199,7 +274,7 @@ export default function UsersManagementPage() {
                 setEditingUser(null);
                 setIsFormOpen(true);
               }}
-              className="px-4 py-2 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700 transition flex items-center gap-2 shadow-lg shadow-blue-500/20"
+              className="px-2 py-1 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700 transition flex items-center gap-2 shadow-lg shadow-blue-500/20 whitespace-nowrap shrink-0 h-9"
             >
               <Plus size={18} />
               <span className="hidden sm:inline">Nouvel utilisateur</span>
@@ -210,7 +285,7 @@ export default function UsersManagementPage() {
 
         <UserStatsComponent stats={stats} loading={loading} />
 
-        <div className="mt-4">
+        <div data-gdp-filters-wrap="true" className="mt-2">
           <UserFiltersComponent
             filters={filters}
             onFiltersChange={setFilters}
@@ -219,7 +294,7 @@ export default function UsersManagementPage() {
           />
         </div>
 
-        <div className="mt-4">
+        <div className="mt-2">
           <UsersList
             users={users}
             onEdit={handleEdit}

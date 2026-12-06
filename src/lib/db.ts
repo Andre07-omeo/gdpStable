@@ -1,3 +1,5 @@
+
+import { getGdpSharedPool } from '@/lib/gdpSharedPool';
 ﻿// src/lib/db.ts
 import { PrismaClient } from '@prisma/client';
 import mysql from 'mysql2/promise';
@@ -30,7 +32,7 @@ declare global {
 }
 
 function createPool(): mysql.Pool {
-  const pool = mysql.createPool({
+  const pool = getGdpSharedPool({
     host: process.env.MYSQL_HOST || 'localhost',
     port: Number(process.env.MYSQL_PORT || '3306'),
     user: process.env.MYSQL_USER || 'root',
@@ -100,8 +102,8 @@ export async function transaction<T>(
   callback: (connection: mysql.PoolConnection) => Promise<T>
 ): Promise<T> {
   const connection = await pool.getConnection();
-  await connection.beginTransaction();
   try {
+    await connection.beginTransaction();
     const result = await callback(connection);
     await connection.commit();
     return result;

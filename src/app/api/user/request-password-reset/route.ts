@@ -1,3 +1,4 @@
+import { withGdpAudit } from "@/lib/gdpAudit";
 // src/app/api/user/request-password-reset/route.ts
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
@@ -6,7 +7,7 @@ import { verifyToken } from '@/lib/auth';
 import db from '@/lib/db';
 import { sendPasswordResetEmail } from '@/lib/mailer';
 
-export async function POST() {
+ async function gdpAuditInternal_POST() {
   try {
     const token = (await cookies()).get('auth_token')?.value;
     if (!token) {
@@ -64,3 +65,5 @@ export async function POST() {
     return NextResponse.json({ error: 'Erreur serveur' }, { status: 500 });
   }
 }
+
+export const POST = withGdpAudit(gdpAuditInternal_POST);

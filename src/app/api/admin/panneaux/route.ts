@@ -1,3 +1,4 @@
+import { withGdpAudit } from "@/lib/gdpAudit";
 // ============================================
 // API ADMIN - PANNEAUX
 // ============================================
@@ -8,7 +9,7 @@ import { verifyAuth } from '@/lib/auth';
 export const dynamic = 'force-dynamic';
 
 // GET - Récupérer tous les panneaux
-export async function GET(request: NextRequest) {
+ async function gdpAuditInternal_GET(request: NextRequest) {
   try {
     // Vérifier l'authentification
     const auth = await verifyAuth(request);
@@ -33,7 +34,7 @@ export async function GET(request: NextRequest) {
 }
 
 // POST - Créer un panneau
-export async function POST(request: NextRequest) {
+ async function gdpAuditInternal_POST(request: NextRequest) {
   try {
     const auth = await verifyAuth(request);
     if (!auth) {
@@ -55,3 +56,6 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const GET = withGdpAudit(gdpAuditInternal_GET);
+export const POST = withGdpAudit(gdpAuditInternal_POST);

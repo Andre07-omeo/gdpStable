@@ -1,22 +1,49 @@
-import { NextRequest, NextResponse } from 'next/server';
+
+import { withGdpAudit } from '@/lib/gdpAudit';
 import { execute } from '@/lib/db';
 
-export async function PATCH(
-  _req: NextRequest,
-  { params }: { params: { id: string } }
-) {
-  try {
-    const id = Number(params.id);
-    if (!id || Number.isNaN(id)) {
-      return NextResponse.json({ error: 'ID invalide' }, { status: 400 });
+import {
+    requireNotificationUser,
+    notificationId,
+    notificationError
+} from '@/lib/gdpNotificationSecurity';
+
+async function handlePATCH(
+    request: Request,
+    context: {
+        params: Promise<{ id: string }>
     }
+) {
 
-    // ✅ est_lu au lieu de lue
-    await execute(`UPDATE notifications SET est_lu = 1 WHERE id_notification = ?`, [id]);
+    try {
 
-    return NextResponse.json({ success: true });
-  } catch (err) {
-    console.error('❌ Erreur PATCH read:', err);
-    return NextResponse.json({ error: 'Erreur serveur' }, { status: 500 });
-  }
+        const userId = await requireNotificationUser(request);
+
+        const id = notificationId(
+            (await context.params).id
+        );
+
+        const result = await execute(
+            'UPDATE notifications ' +
+            'SET est_lu = 1, lu_le = COALESCE(lu_le, NOW()) ' +
+            'WHERE id_notification = ? AND id_utilisateur = ?',
+            [id, userId]
+        );
+
+        if (!result.affectedRows) {
+
+            return Response.json(
+                { error: 'Notification introuvable' },
+                { status: 404 }
+            );
+        }
+
+        return Response.json({ success: true });
+
+    } catch (error) {
+
+        return notificationError(error);
+    }
 }
+
+export const PATCH = withGdpAudit(handlePATCH);

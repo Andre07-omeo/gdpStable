@@ -151,8 +151,8 @@ export function UserForm({
   if (isEditMode && !editPermission.allowed) {
     return (
       <AnimatePresence>
-        <div className="fixed inset-0 z-[200] bg-black/50 backdrop-blur-sm" onClick={onClose} />
-        <div className="fixed inset-0 z-[201] flex items-center justify-center p-4">
+        <div key="gdp-userform-1-1" className="fixed inset-0 z-[200] bg-black/50 backdrop-blur-sm" onClick={onClose} />
+        <div key="gdp-userform-1-2" className="fixed inset-0 z-[201] flex items-center justify-center p-4">
           <motion.div
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
@@ -217,7 +217,7 @@ export function UserForm({
   return (
     <AnimatePresence>
       {/* Backdrop */}
-      <motion.div
+      <motion.div key="gdp-userform-2-1"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
@@ -226,7 +226,7 @@ export function UserForm({
       />
 
       {/* Modal */}
-      <div className="fixed inset-0 z-[201] flex items-center justify-center p-3 sm:p-6">
+      <div key="gdp-userform-2-2" className="fixed inset-0 z-[201] flex items-center justify-center p-3 sm:p-6">
         <motion.div
           initial={{ opacity: 0, scale: 0.96, y: 24 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}

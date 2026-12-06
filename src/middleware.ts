@@ -2,6 +2,8 @@
 
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
+import { normalizeRole, getDashboardPathForRole } from '@/lib/userRoles';
+import { hasPermission } from '@/lib/permissions';
 
 // ✅ Routes publiques (accessibles sans authentification)
 const publicRoutes = [
@@ -15,8 +17,8 @@ const publicRoutes = [
   '/api/auth/reset-password',
   '/api/auth/verify-reset-token',
   '/api/user/request-password-reset',
-  '/api/panneaux',
   '/api/locations',
+  '/api/reservations/clean',
   '/api/health',          // ✅ AJOUTÉ — healthcheck public (obligatoire pour Docker/Coolify)
 ];
 
@@ -46,42 +48,363 @@ const routeRoles: Record<string, string[]> = {
   '/dashboard/comptable': ['SUPER_ADMIN', 'COMPTABLE'],
 };
 
-function getUserRole(token: string): string | null {
+function decodeBase64Url(value: string): Uint8Array {
+  const base64 = value.replace(/-/g, '+').replace(/_/g, '/');
+  const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=');
+  const binary = atob(padded);
+  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+}
+
+async function getUserRole(token: string): Promise<string | null> {
   try {
-    const base64Url = token.split('.')[1];
-    if (!base64Url) return null;
-    const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-    const jsonPayload = decodeURIComponent(
-      atob(base64)
-        .split('')
-        .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
-        .join('')
+    const parts = token.split('.');
+    const secret = process.env.JWT_SECRET;
+    if (parts.length !== 3 || !secret) return null;
+
+    const header = JSON.parse(new TextDecoder().decode(decodeBase64Url(parts[0])));
+    if (header.alg !== 'HS256') return null;
+
+    const key = await crypto.subtle.importKey(
+      'raw',
+      new TextEncoder().encode(secret),
+      { name: 'HMAC', hash: 'SHA-256' },
+      false,
+      ['verify']
     );
-    const data = JSON.parse(jsonPayload);
-    return data.profil || data.role || null;
+    const signatureIsValid = await crypto.subtle.verify(
+      'HMAC',
+      key,
+      new Uint8Array(decodeBase64Url(parts[2])),
+      new TextEncoder().encode(`${parts[0]}.${parts[1]}`)
+    );
+    if (!signatureIsValid) return null;
+
+    const data = JSON.parse(new TextDecoder().decode(decodeBase64Url(parts[1])));
+    const now = Math.floor(Date.now() / 1000);
+    if (typeof data.exp === 'number' && data.exp <= now) return null;
+    if (typeof data.nbf === 'number' && data.nbf > now) return null;
+
+    return normalizeRole(data.profil || data.role);
   } catch {
     return null;
   }
 }
 
-function getDashboardPath(role: string): string {
-  const roleMap: Record<string, string> = {
-    SUPER_ADMIN: '/dashboard/admin',
-    ADMIN: '/dashboard/admin',
-    ADMIN_SYSTEM: '/dashboard/admin-system',
-    DG: '/dashboard/dg',
-    PDG: '/dashboard/pdg',
-    CHEF_COMMERCIAL: '/dashboard/commercial',
-    COMMERCIAL: '/dashboard/commercial',
-    SUPERVISEUR: '/dashboard/superviseur',
-    CAISSIER: '/dashboard/caissier',
-    COMPTABLE: '/dashboard/comptable/factures',
-  };
-  return roleMap[role] || '/dashboard';
+function getApiAllowedRoles(pathname: string, method: string): string[] | null {
+
+    // GDP_SHARED_NOTIFICATION_ACCESS_V1
+    // Autorisation par profil uniquement.
+    // Authentification et controles personnels conserves.
+
+    const notificationPath = pathname.endsWith('/')
+        ? pathname.slice(0, -1)
+        : pathname;
+
+    if (
+        notificationPath === '/api/commercials/notifications' &&
+        method.toUpperCase() === 'GET'
+    ) {
+        return null;
+    }
+
+    if (method.toUpperCase() === 'PATCH') {
+
+        if (
+            notificationPath ===
+                '/api/commercials/notifications/mark-all' ||
+
+            /^[/]api[/]commercials[/]notifications[/][0-9]+[/]read$/.test(
+                notificationPath
+            )
+        ) {
+            return null;
+        }
+    }
+
+
+    // GDP_SUPERVISEUR_AFFICHAGE_V4
+    // Tous les utilisateurs authentifies peuvent lire
+    // leurs propres notifications, uniquement en GET.
+
+    if (
+        pathname ===
+            '/api/commercials/notifications' &&
+        method.toUpperCase() === 'GET'
+    ) {
+        return null;
+    }
+
+  if (pathname.startsWith('/api/admin-system')) {
+    return ['SUPER_ADMIN', 'ADMIN_SYSTEM'];
+  }
+  if (pathname.startsWith('/api/admin')) {
+    return ['SUPER_ADMIN', 'ADMIN_SYSTEM', 'ADMIN'];
+  }
+  if (
+    pathname.startsWith('/api/comptable') ||
+    pathname.startsWith('/api/stats/comptable')
+  ) {
+    return ['SUPER_ADMIN', 'COMPTABLE'];
+  }
+  if (pathname.startsWith('/api/cron/clean-reservations')) {
+    return ['SUPER_ADMIN', 'ADMIN_SYSTEM', 'ADMIN', 'DG', 'PDG'];
+  }
+  if (pathname.startsWith('/api/reservations/import')) {
+    return [
+      'SUPER_ADMIN', 'ADMIN_SYSTEM', 'ADMIN', 'DG', 'PDG',
+      'CHEF_COMMERCIAL', 'COMMERCIAL',
+    ];
+  }
+  if (pathname.startsWith('/api/reservations/status')) {
+    return [
+      'SUPER_ADMIN', 'ADMIN_SYSTEM', 'ADMIN', 'DG', 'PDG',
+      'CHEF_COMMERCIAL', 'COMPTABLE',
+    ];
+  }
+  if (pathname.startsWith('/api/superviseurs')) {
+    return ['SUPER_ADMIN', 'ADMIN_SYSTEM', 'ADMIN', 'DG', 'PDG', 'SUPERVISEUR'];
+  }
+  if (
+    pathname === '/api/commercials/reservations/validate' ||
+    pathname === '/api/commercials/reservations/validate/'
+  ) {
+    return ['SUPER_ADMIN', 'ADMIN_SYSTEM', 'DG', 'PDG', 'CHEF_COMMERCIAL'];
+  }
+  if (pathname.startsWith('/api/commercials')) {
+    if (pathname.includes('/facture')) {
+      return [
+        'SUPER_ADMIN', 'ADMIN_SYSTEM', 'DG', 'PDG',
+        'CHEF_COMMERCIAL', 'COMMERCIAL', 'COMPTABLE',
+      ];
+    }
+    return [
+      'SUPER_ADMIN', 'ADMIN_SYSTEM', 'DG', 'PDG',
+      'CHEF_COMMERCIAL', 'COMMERCIAL',
+    ];
+  }
+  if (pathname.startsWith('/api/facture')) {
+    return [
+      'SUPER_ADMIN', 'ADMIN_SYSTEM', 'DG', 'PDG',
+      'CHEF_COMMERCIAL', 'COMMERCIAL', 'COMPTABLE',
+    ];
+  }
+  if (pathname.startsWith('/api/panneaux')) {
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method.toUpperCase())) {
+      return ['SUPER_ADMIN', 'ADMIN_SYSTEM', 'ADMIN', 'SUPERVISEUR'];
+    }
+  }
+  return null;
 }
 
-export function middleware(request: NextRequest) {
+export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+
+  // GDP_PRIVATE_FILES_V1
+
+  let securityPath = pathname;
+
+  try {
+
+    for (let i = 0; i < 3; i++) {
+
+      const decoded = decodeURIComponent(securityPath);
+
+      if (decoded === securityPath) break;
+
+      securityPath = decoded;
+    }
+
+  } catch {
+
+    return new NextResponse(null, { status: 400 });
+  }
+
+  securityPath = securityPath
+    .replace(/\\/g, '/')
+    .replace(/\/+/g, '/')
+    .toLowerCase();
+
+  const privateDirectories = [
+    '/.git',
+    '/.next',
+    '/src',
+    '/node_modules',
+    '/prisma',
+    '/scripts',
+    '/backups',
+    '/secrets'
+  ];
+
+  const privateFiles = [
+    '/package.json',
+    '/package-lock.json',
+    '/pnpm-lock.yaml',
+    '/yarn.lock',
+    '/tsconfig.json',
+    '/dockerfile',
+    '/docker-compose.yml',
+    '/docker-compose.yaml',
+    '/compose.yml',
+    '/compose.yaml',
+    '/.dockerignore',
+    '/.gitignore',
+    '/.npmrc',
+    '/next.config.js',
+    '/next.config.mjs',
+    '/next.config.ts'
+  ];
+
+  const privatePath =
+    securityPath.split('/').some(segment =>
+      segment === '.git' ||
+      segment === '.env' ||
+      segment.startsWith('.env.')
+    ) ||
+    privateDirectories.some(directory =>
+      securityPath === directory ||
+      securityPath.startsWith(directory + '/')
+    ) ||
+    privateFiles.includes(
+      securityPath.replace(/\/+$/, '')
+    ) ||
+    /\.(sql|sql\.gz|bak|pem|key|pfx|p12)$/i.test(
+      securityPath
+    );
+
+  if (privatePath) {
+
+    return new NextResponse(null, {
+      status: 404,
+      headers: {
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff'
+      }
+    });
+  }
+
+  // END_GDP_PRIVATE_FILES_V1
+
+
+  // GDP_CSRF_PROTECTION_V1
+
+  const gdpMutationMethods = [
+    'POST',
+    'PUT',
+    'PATCH',
+    'DELETE'
+  ];
+
+  if (
+    pathname.startsWith('/api/') &&
+    gdpMutationMethods.includes(
+      request.method.toUpperCase()
+    )
+  ) {
+
+    const allowedOrigins = new Set<string>([
+      'https://gestiondigitalepanneaux.com'
+    ]);
+
+    // Environnement local uniquement.
+
+    if (process.env.NODE_ENV === 'development') {
+
+      allowedOrigins.add('http://localhost:3000');
+      allowedOrigins.add('http://127.0.0.1:3000');
+    }
+
+    // Domaines supplementaires explicitement configures.
+
+    const configuredOrigins =
+      process.env.GDP_ALLOWED_ORIGINS || '';
+
+    for (const value of configuredOrigins.split(',')) {
+
+      const candidate = value.trim();
+
+      if (!candidate) continue;
+
+      try {
+
+        const parsed = new URL(candidate);
+
+        if (
+          ['http:', 'https:'].includes(parsed.protocol) &&
+          parsed.origin === candidate
+        ) {
+
+          allowedOrigins.add(parsed.origin);
+        }
+
+      } catch {
+        // Une origine invalide n'est jamais autorisee.
+      }
+    }
+
+    const origin = request.headers.get('origin');
+
+    const fetchSite = request.headers.get('sec-fetch-site');
+
+    const hasSessionCookie =
+      Boolean(request.cookies.get('auth_token')?.value);
+
+    const rejectCsrf = () => {
+
+      return NextResponse.json(
+        {
+          error: 'Requete interdite',
+          code: 'CSRF_BLOCKED'
+        },
+        {
+          status: 403,
+          headers: {
+            'Cache-Control': 'no-store'
+          }
+        }
+      );
+    };
+
+    // Bloquer les requetes provenant de sites externes.
+
+    if (fetchSite === 'cross-site') {
+
+      return rejectCsrf();
+    }
+
+    // Ne jamais faire confiance a une origine arbitraire.
+
+    if (origin !== null) {
+
+      if (!allowedOrigins.has(origin)) {
+
+        return rejectCsrf();
+      }
+    }
+
+    // Les modifications utilisant une session cookie
+    // doivent avoir une provenance verifiable.
+
+    if (
+      hasSessionCookie &&
+      !origin &&
+      fetchSite !== 'same-origin'
+    ) {
+
+      return rejectCsrf();
+    }
+  }
+
+  // END_GDP_CSRF_PROTECTION_V1
+
+
+  const gdpPublicScripts: string[] = ["/sw.js"];
+  if (gdpPublicScripts.includes(pathname)) {
+    return NextResponse.next();
+  }
+
+
+
 
   // ============================================
   // 0. EXCLUSIONS SW & assets
@@ -99,15 +422,16 @@ export function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
-  const token = request.cookies.get('auth_token')?.value;
-  const role = token ? getUserRole(token) : null;
+  const bearerToken = request.headers.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1];
+  const token = request.cookies.get('auth_token')?.value || bearerToken;
+  const role = token ? await getUserRole(token) : null;
 
   // ============================================
   // 1. RACINE
   // ============================================
   if (pathname === '/') {
     if (token && role) {
-      return NextResponse.redirect(new URL(getDashboardPath(role), request.url));
+      return NextResponse.redirect(new URL(getDashboardPathForRole(role), request.url));
     }
     return NextResponse.redirect(new URL('/login', request.url));
   }
@@ -147,9 +471,12 @@ export function middleware(request: NextRequest) {
   // ============================================
   if (pathname.startsWith('/dashboard/')) {
     // Règle spéciale comptable
-    if (pathname.startsWith('/dashboard/comptable/')) {
+    if (
+      pathname === '/dashboard/comptable' ||
+      pathname.startsWith('/dashboard/comptable/')
+    ) {
       if (role !== 'COMPTABLE' && role !== 'SUPER_ADMIN') {
-        return NextResponse.redirect(new URL(getDashboardPath(role), request.url));
+        return NextResponse.redirect(new URL(getDashboardPathForRole(role), request.url));
       }
       if (role === 'COMPTABLE' && pathname === '/dashboard/comptable') {
         return NextResponse.redirect(new URL('/dashboard/comptable/factures', request.url));
@@ -166,7 +493,7 @@ export function middleware(request: NextRequest) {
     }
 
     if (matchedRoute && !routeRoles[matchedRoute].includes(role)) {
-      return NextResponse.redirect(new URL(getDashboardPath(role), request.url));
+        return NextResponse.redirect(new URL(getDashboardPathForRole(role), request.url));
     }
   }
 
@@ -174,13 +501,32 @@ export function middleware(request: NextRequest) {
   // 6. REDIRECTION /dashboard
   // ============================================
   if (pathname === '/dashboard') {
-    return NextResponse.redirect(new URL(getDashboardPath(role), request.url));
+      return NextResponse.redirect(new URL(getDashboardPathForRole(role), request.url));
   }
 
   // ============================================
   // 7. PROTECTION API
   // ============================================
   if (pathname.startsWith('/api/')) {
+    const allowedRoles = getApiAllowedRoles(pathname, request.method);
+    if (allowedRoles && !allowedRoles.includes(role)) {
+      return NextResponse.json(
+        { error: 'Accès non autorisé pour ce profil' },
+        { status: 403 }
+      );
+    }
+
+    if (pathname.startsWith('/api/panneaux') && !hasPermission(role, 'panel:read')) {
+      const isMutation =
+        ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method.toUpperCase());
+      if (!isMutation) {
+        return NextResponse.json(
+          { error: 'Accès non autorisé pour ce profil' },
+          { status: 403 }
+        );
+      }
+    }
+
     if (pathname.startsWith('/api/facture/check-duplicate')) {
       const allowedRoles = [
         'SUPER_ADMIN', 'ADMIN_SYSTEM', 'DG', 'PDG',
@@ -245,6 +591,6 @@ export const config = {
    */
   matcher: [
     '/',
-    '/((?!_next/static|_next/image|favicon\\.ico|icons/|manifest\\.json|manifest\\.webmanifest|sw\\.js|robots\\.txt|sitemap\\.xml|.*\\.(?:png|jpg|jpeg|gif|svg|webp|ico|css|js|woff2?|ttf|eot|map)$).*)',
+    '/((?!_next/static|_next/image|favicon\\.ico|icons/|manifest\\.json|manifest\\.webmanifest|sw\\.js|robots\\.txt|sitemap\\.xml|.*\\.(?:png|jpg|jpeg|gif|svg|webp|ico|css|woff2?|ttf|eot|map)$).*)',
   ],
 };

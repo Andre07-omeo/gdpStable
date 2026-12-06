@@ -99,7 +99,7 @@ export default function LocalisationProvincesTab() {
     <div className="space-y-4">
       {/* BARRE D'ACTIONS */}
       <div className="flex flex-wrap gap-2 items-center">
-        <div className="relative flex-1 min-w-[180px]">
+        <div className="relative flex-1 min-w-0 sm:min-w-[180px]">
           <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
             type="text"

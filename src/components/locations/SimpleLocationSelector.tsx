@@ -1,4 +1,6 @@
 'use client';
+import { gdpGlobalFetch } from '@/lib/gdpGlobalCache';
+
 
 export const dynamic = 'force-dynamic';
 
@@ -60,7 +62,7 @@ export function SimpleLocationSelector({
                 : `/api/locations?type=${type}`;
             
             console.log(`🔄 Fetching ${type} from:`, url);
-            const res = await fetch(url);
+            const res = await gdpGlobalFetch(url);
             const data = await res.json();
             console.log(`📦 ${type} data:`, data);
             return data;
